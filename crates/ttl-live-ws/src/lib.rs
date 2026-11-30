@@ -278,7 +278,7 @@ impl LiveConnection {
             .and_then(|v| v.to_str().ok())
             .map(parse_handshake_options)
             .unwrap_or_default();
-        debug!(?handshake_options, "handshake aceptado");
+        debug!(option_count = handshake_options.len(), "handshake accepted");
 
         let mut heartbeat = tokio::time::interval(config.heartbeat);
         heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);

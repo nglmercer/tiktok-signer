@@ -76,12 +76,19 @@ pub enum ConnectStatus {
     Offline,
 }
 
-#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[derive(Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct ConnectionDescriptor {
     pub url: String,
     pub cookies: String,
     pub user_agent: String,
+}
+
+impl std::fmt::Debug for ConnectionDescriptor {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ConnectionDescriptor")
+            .finish_non_exhaustive()
+    }
 }
 
 impl ConnectResponse {
@@ -454,8 +461,8 @@ impl ConnectService {
                 .sign_failure_total
                 .fetch_add(1, Ordering::Relaxed);
         }
-        if let Err(error) = &result {
-            warn!(request_id, room_id, error = %error, "connection descriptor signing failed");
+        if result.is_err() {
+            warn!(request_id, room_id, "connection descriptor signing failed");
         }
         result
     }

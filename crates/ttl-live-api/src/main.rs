@@ -2,7 +2,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
-use tracing::{info, warn};
+use tracing::info;
 use ttl_live_api::cli::{CliArgs, CliExit, HELP};
 use ttl_live_api::identity::bootstrap_guest_identity;
 use ttl_live_api::service::{BackendSigner, DiscoveryResolver};
@@ -35,11 +35,14 @@ async fn main() -> Result<()> {
     // Explicit flags win; anything unset falls back to env, then built-in defaults.
     let config = cli.apply(AppConfig::from_env());
     if config.api_keys.is_empty() && !ttl_live_api::config::binds_loopback(&config.bind) {
-        warn!(
-            bind = %config.bind,
-            "listening on a non-loopback address without API_KEYS: anyone who can reach \
-             this port can mint LIVE tickets; bind 127.0.0.1 or set API_KEYS"
-        );
+        anyhow::bail!("Non-loopback binding requires API_KEYS");
+    }
+    // Resolve and verify the actual listener too, before initializing third-party code.
+    let listener = tokio::net::TcpListener::bind(&config.bind)
+        .await
+        .context("could not bind configured listener")?;
+    if config.api_keys.is_empty() && !listener.local_addr()?.ip().is_loopback() {
+        anyhow::bail!("Non-loopback listener requires API_KEYS");
     }
     let preset = Preset::new(
         DevicePreset::chrome_linux(),
@@ -88,9 +91,6 @@ async fn main() -> Result<()> {
     let signer = Arc::new(BackendSigner::new(Arc::new(backend)));
     let service = ConnectService::with_metrics(resolver, signer, config.clone(), metrics);
 
-    let listener = tokio::net::TcpListener::bind(&config.bind)
-        .await
-        .with_context(|| format!("could not listen on {}", config.bind))?;
     info!(bind = %config.bind, bundle = %bundle_path.display(), "ttl-live-api ready");
     axum::serve(listener, router(service))
         .with_graceful_shutdown(async {

@@ -116,6 +116,11 @@ impl ApiError {
     fn message(&self) -> String {
         match self {
             Self::RateLimited { message, .. } => message.clone(),
+            // Upstream error strings can contain response bodies, cookies or signed URLs.
+            Self::DiscoveryFailed(_) => "TikTok discovery failed".into(),
+            Self::TikTokRefused(_) => "TikTok refused the request".into(),
+            Self::SignerUnavailable(_) => "Signing service unavailable".into(),
+            Self::SignFailed(_) => "Signing failed".into(),
             _ => self.to_string(),
         }
     }
@@ -176,6 +181,18 @@ mod tests {
         assert_eq!(error.status(), StatusCode::TOO_MANY_REQUESTS);
         assert!(error.retryable());
         assert_eq!(error.body().error.retry_after_ms, Some(500));
+    }
+
+    #[test]
+    fn upstream_errors_do_not_disclose_secret_details() {
+        for error in [
+            ApiError::DiscoveryFailed("secret-data".into()),
+            ApiError::TikTokRefused("secret-data".into()),
+            ApiError::SignerUnavailable("secret-data".into()),
+            ApiError::SignFailed("secret-data".into()),
+        ] {
+            assert!(!error.body().error.message.contains("secret-data"));
+        }
     }
 
     #[test]

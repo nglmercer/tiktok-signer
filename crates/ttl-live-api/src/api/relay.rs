@@ -37,7 +37,7 @@ use crate::service::{normalize_unique_id, ConnectService, ConnectStatus, Connect
 
 /// Query input. `uniqueId` keeps its POST-contract spelling; `apiKey` exists because a page
 /// socket cannot send headers (see the module docs for why query secrets stay local-only).
-#[derive(Debug, Deserialize)]
+#[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LiveParams {
     #[serde(default, alias = "unique_id", alias = "handle", alias = "id")]
@@ -162,8 +162,13 @@ async fn live_inner(service: Arc<ConnectService>, mut request: Request<Body>) ->
                 request_id,
             )
         }
-        Ok(Err(error)) => {
-            warn!(request_id, unique_id, kind = "tiktok_dial", detail = %short(error.to_string()), "relay dial failed");
+        Ok(Err(_error)) => {
+            warn!(
+                request_id,
+                unique_id,
+                kind = "tiktok_dial",
+                "relay dial failed"
+            );
             return error_response(
                 ApiError::DiscoveryFailed("TikTok LIVE socket could not be opened".into()),
                 request_id,
@@ -350,12 +355,6 @@ pub(crate) fn to_browser(message: Message) -> Option<Message> {
     }
 }
 
-/// Truncate an upstream transport error for logs; bodies stay out of structured fields.
-fn short(mut detail: String) -> String {
-    detail.truncate(160);
-    detail
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -422,12 +421,10 @@ mod tests {
             Some(Message::Text(echoed)) => assert_eq!(echoed.as_str(), "hi"),
             other => panic!("expected text, got {other:?}"),
         }
-        let close = Message::Close(Some(
-            tokio_tungstenite::tungstenite::protocol::CloseFrame {
-                code: tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode::Normal,
-                reason: "done".into(),
-            },
-        ));
+        let close = Message::Close(Some(tokio_tungstenite::tungstenite::protocol::CloseFrame {
+            code: tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode::Normal,
+            reason: "done".into(),
+        }));
         match to_tiktok(close) {
             Some(Message::Close(Some(frame))) => {
                 assert_eq!(u16::from(frame.code), 1000);

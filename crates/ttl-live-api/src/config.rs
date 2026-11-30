@@ -6,7 +6,7 @@ use std::time::Duration;
 /// Configuration is intentionally made from environment variables at the binary boundary. The
 /// service and its tests receive a value object, which keeps infrastructure tuning out of the
 /// request path and makes the defaults easy to exercise without a network.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct AppConfig {
     pub bind: String,
     pub max_concurrent_signs: usize,
@@ -25,14 +25,28 @@ pub struct AppConfig {
     pub room_cache_capacity: usize,
     /// Maps an API key to a non-secret customer/account label.
     pub api_keys: HashMap<String, String>,
+    /// Exact browser Origins permitted to use the broker. Empty = non-browser clients only.
+    pub allowed_origins: Vec<String>,
+}
+
+// Do not leak configured keys (or labels) through debug logs.
+impl std::fmt::Debug for AppConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AppConfig")
+            .field("bind", &self.bind)
+            .field("max_concurrent_requests", &self.max_concurrent_requests)
+            .field("max_active_relays", &self.max_active_relays)
+            .field("api_key_count", &self.api_keys.len())
+            .finish_non_exhaustive()
+    }
 }
 
 impl Default for AppConfig {
     fn default() -> Self {
         Self {
             // Loopback by default: with empty `API_KEYS` anyone who can reach the port can
-            // mint tickets, so listening on all interfaces must stay an explicit choice
-            // (`--bind`, `HTTP_BIND`/`TTL_BIND`), which prints a startup warning.
+            // mint tickets, so listening on all interfaces requires authentication.
+            // (`--bind`, `HTTP_BIND`/`TTL_BIND`), which requires configured keys.
             bind: "127.0.0.1:8080".into(),
             max_concurrent_signs: 32,
             max_concurrent_discovery: 64,
@@ -49,6 +63,7 @@ impl Default for AppConfig {
             unique_creators_per_minute: 60,
             room_cache_capacity: 10_000,
             api_keys: HashMap::new(),
+            allowed_origins: Vec::new(),
         }
     }
 }
@@ -117,6 +132,13 @@ impl AppConfig {
             ),
             room_cache_capacity: env_usize("ROOM_CACHE_CAPACITY", defaults.room_cache_capacity),
             api_keys: parse_api_keys(std::env::var("API_KEYS").ok().as_deref()),
+            allowed_origins: std::env::var("TTL_ALLOWED_ORIGINS")
+                .unwrap_or_default()
+                .split(',')
+                .map(str::trim)
+                .filter(|origin| origin.starts_with("http://") || origin.starts_with("https://"))
+                .map(str::to_owned)
+                .collect(),
         };
 
         // Zero-sized semaphores would turn every request into a permanent capacity error. Keep
@@ -131,14 +153,14 @@ impl AppConfig {
 }
 
 /// Whether a `host:port` bind address stays on this machine. Used for the startup
-/// warning when the broker would otherwise mint tickets for anyone on the network.
+/// validation when the broker would otherwise mint tickets for anyone on the network.
 pub fn binds_loopback(bind: &str) -> bool {
     let host = bind.rsplit_once(':').map(|(host, _)| host).unwrap_or(bind);
     let host = host.trim().trim_matches(|c| c == '[' || c == ']');
     host.eq_ignore_ascii_case("localhost")
-        || host == "::1"
-        || host == "127.0.0.1"
-        || host.starts_with("127.")
+        || host
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|ip| ip.is_loopback())
 }
 
 fn env_string(name: &str, default: String) -> String {
@@ -212,6 +234,24 @@ mod tests {
         assert!(!binds_loopback("0.0.0.0:8080"));
         assert!(!binds_loopback("[::]:8080"));
         assert!(!binds_loopback("192.168.1.10:8080"));
+    }
+
+    #[test]
+    fn lookalike_hostnames_are_not_loopback() {
+        assert!(!binds_loopback("127.evil.example:8080"));
+        assert!(!binds_loopback("localhost.example:8080"));
+        assert!(binds_loopback("127.0.0.2:8080"));
+    }
+
+    #[test]
+    fn debug_redacts_api_keys_and_labels() {
+        let mut config = AppConfig::default();
+        config
+            .api_keys
+            .insert("sensitive-key".into(), "private-label".into());
+        let debug = format!("{config:?}");
+        assert!(!debug.contains("sensitive-key"));
+        assert!(!debug.contains("private-label"));
     }
 
     #[test]

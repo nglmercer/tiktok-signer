@@ -68,7 +68,7 @@ pub trait Engine: Sized {
 /// The defaults are a Chrome-on-Linux guest with no session. `pinned` is for tests and
 /// differentials only: it freezes the clock and the entropy so two runs agree, which is exactly
 /// what a real signature must not do.
-#[derive(Debug, Clone, Default)]
+#[derive(Clone, Default)]
 pub struct Profile {
     pub user_agent: Option<String>,
     pub cookie: Option<String>,
@@ -76,6 +76,16 @@ pub struct Profile {
     pub stored_token: Option<String>,
     /// Freeze the clock, `performance`, `Math.random` and the entropy sequence.
     pub pinned: bool,
+}
+
+impl std::fmt::Debug for Profile {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Profile")
+            .field("pinned", &self.pinned)
+            .field("has_cookie", &self.cookie.is_some())
+            .field("has_stored_token", &self.stored_token.is_some())
+            .finish_non_exhaustive()
+    }
 }
 
 impl Profile {

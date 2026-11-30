@@ -7,7 +7,7 @@ use crate::cookie::CookieJar;
 
 /// Successful signature: the protobuf bytes **as returned** by TikTok, plus the context
 /// required to open the WebSocket with the same identity.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct SignedFetch {
     /// Response body without wrapping or transformation.
     pub protobuf: Vec<u8>,
@@ -17,6 +17,15 @@ pub struct SignedFetch {
     pub user_agent: String,
     /// Final request URL with `X-Bogus`/`X-Gnarly` added by the SDK.
     pub signed_url: String,
+}
+
+impl std::fmt::Debug for SignedFetch {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SignedFetch")
+            .field("protobuf_bytes", &self.protobuf.len())
+            .field("cookies", &self.cookies)
+            .finish_non_exhaustive()
+    }
 }
 
 /// Why TikTok rejected the request, as observable externally.
