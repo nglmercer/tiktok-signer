@@ -1,6 +1,7 @@
 //! HTTP routes for the connection-ticket contract.
 
 mod connect;
+mod engagement;
 mod relay;
 
 pub use connect::{connect, healthz, metrics, readyz};
@@ -22,6 +23,7 @@ pub fn router(service: Arc<ConnectService>) -> Router {
     Router::new()
         .route("/v1/connect", post(connect))
         .route("/v1/live", get(live))
+        .route("/v1/engagement", post(engagement::engagement))
         .route("/healthz", get(healthz))
         .route("/readyz", get(readyz))
         .route("/metrics", get(metrics))

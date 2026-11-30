@@ -30,6 +30,7 @@ pub use reconnect::{ReconnectPolicy, ReconnectingConnection, StreamError};
 use flate2::read::GzDecoder;
 use futures_util::{SinkExt, StreamExt};
 use std::io::Read;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::http::HeaderValue;
@@ -169,7 +170,41 @@ impl LiveConnection {
         // that `http::Uri` refuses to parse, failing before anything is sent. Encoding them
         // does not disturb the signature.
         let uri = ttl_sign_core::sanitize_uri(uri);
-        Self::connect(uri, cookies, user_agent, internal_ext, room_id, config).await
+        Self::connect(
+            uri,
+            cookies,
+            user_agent,
+            internal_ext,
+            room_id,
+            config,
+            None,
+        )
+        .await
+    }
+
+    /// Connect through an explicitly configured HTTP CONNECT proxy. No direct fallback.
+    /// This path is restricted to the known public TikTok LIVE TLS hosts.
+    pub async fn open_uri_through_proxy(
+        uri: &str,
+        cookies: &CookieJar,
+        user_agent: &str,
+        config: &ConnectConfig,
+        proxy: &str,
+    ) -> Result<Self, WsError> {
+        if cookies.is_empty() {
+            return Err(WsError::EmptyCookies);
+        }
+        let room_id = room_id_from_uri(uri)?;
+        Self::connect(
+            ttl_sign_core::sanitize_uri(uri),
+            cookies,
+            user_agent,
+            "",
+            room_id,
+            config,
+            Some(proxy),
+        )
+        .await
     }
 
     /// Like [`LiveConnection::open`], but from an already decoded [`FetchResult`]. The F1
@@ -206,6 +241,7 @@ impl LiveConnection {
             &result.internal_ext,
             room_id,
             config,
+            None,
         )
         .await
     }
@@ -218,6 +254,7 @@ impl LiveConnection {
         internal_ext: &str,
         room_id: u64,
         config: &ConnectConfig,
+        proxy: Option<&str>,
     ) -> Result<Self, WsError> {
         if config.heartbeat.is_zero()
             || std::time::Instant::now()
@@ -256,10 +293,31 @@ impl LiveConnection {
             .max_message_size(Some(16 * 1024 * 1024))
             .max_frame_size(Some(16 * 1024 * 1024));
 
-        let (mut stream, response) =
+        let (mut stream, response) = if let Some(proxy) = proxy {
+            let host = request
+                .uri()
+                .host()
+                .ok_or_else(|| WsError::Transport("missing destination".into()))?;
+            if request.uri().scheme_str() != Some("wss")
+                || request.uri().port_u16().is_some_and(|port| port != 443)
+                || !matches!(
+                    host,
+                    "webcast-ws.tiktok.com"
+                        | "webcast-ws.us.tiktok.com"
+                        | "webcast-ws.eu.tiktok.com"
+                )
+            {
+                return Err(WsError::Transport("unexpected proxy destination".into()));
+            }
+            let tunnel = proxy_tunnel(proxy, host).await?;
+            tokio_tungstenite::client_async_tls_with_config(request, tunnel, Some(ws_config), None)
+                .await
+                .map_err(map_handshake_error)?
+        } else {
             tokio_tungstenite::connect_async_with_config(request, Some(ws_config), false)
                 .await
-                .map_err(map_handshake_error)?;
+                .map_err(map_handshake_error)?
+        };
 
         // A 101 only opens the transport. TikTok starts publishing room events after the
         // client sends the application-level room-entry request. The browser/reference
@@ -414,6 +472,80 @@ impl LiveConnection {
     /// Close the connection cleanly.
     pub async fn close(mut self) {
         let _ = self.stream.close(None).await;
+    }
+}
+
+/// Read only a bounded proxy response header. TLS is negotiated by tungstenite
+/// afterwards, with the original public hostname and normal certificate validation.
+async fn proxy_tunnel(proxy: &str, host: &str) -> Result<TcpStream, WsError> {
+    let mut stream = TcpStream::connect(proxy)
+        .await
+        .map_err(|_| WsError::Transport("configured proxy unavailable".into()))?;
+    let request = format!("CONNECT {host}:443 HTTP/1.1\r\nHost: {host}:443\r\n\r\n");
+    stream
+        .write_all(request.as_bytes())
+        .await
+        .map_err(|_| WsError::Transport("proxy request failed".into()))?;
+    let mut header = Vec::new();
+    while header.len() < 8192 {
+        let byte = stream
+            .read_u8()
+            .await
+            .map_err(|_| WsError::Transport("proxy response incomplete".into()))?;
+        header.push(byte);
+        if header.ends_with(b"\r\n\r\n") {
+            let status = std::str::from_utf8(&header)
+                .ok()
+                .and_then(|text| text.lines().next())
+                .and_then(|line| {
+                    let mut fields = line.split_whitespace();
+                    let protocol = fields.next()?;
+                    if protocol != "HTTP/1.1" && protocol != "HTTP/1.0" {
+                        return None;
+                    }
+                    fields.next()?.parse::<u16>().ok()
+                });
+            return match status {
+                Some(200) => Ok(stream),
+                Some(code) => Err(WsError::HttpStatus(code)),
+                None => Err(WsError::Transport("invalid proxy response".into())),
+            };
+        }
+    }
+    Err(WsError::Transport("proxy response exceeds limit".into()))
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn http_connect_tunnel_is_bounded_and_respects_refusal() {
+    for code in [200, 403] {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        let server = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut request = Vec::new();
+            while !request.ends_with(b"\r\n\r\n") {
+                request.push(socket.read_u8().await.unwrap());
+                assert!(request.len() < 512);
+            }
+            assert_eq!(request,b"CONNECT webcast-ws.tiktok.com:443 HTTP/1.1\r\nHost: webcast-ws.tiktok.com:443\r\n\r\n");
+            socket
+                .write_all(format!("HTTP/1.1 {code} Result\r\n\r\n").as_bytes())
+                .await
+                .unwrap();
+        });
+        let result = tokio::time::timeout(
+            Duration::from_secs(3),
+            proxy_tunnel(&addr, "webcast-ws.tiktok.com"),
+        )
+        .await
+        .unwrap();
+        if code == 200 {
+            assert!(result.is_ok());
+        } else {
+            assert!(matches!(result, Err(WsError::HttpStatus(403))));
+        }
+        server.await.unwrap();
     }
 }
 

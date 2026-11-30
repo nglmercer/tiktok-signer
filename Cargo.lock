@@ -2196,6 +2196,8 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "ttl-live-discovery",
+ "ttl-live-events",
+ "ttl-live-ws",
  "ttl-sign-core",
  "ttl-sign-embedded",
  "ttl-sign-headless",
