@@ -104,6 +104,10 @@ impl Engine for QuickJs {
         })
     }
 
+    fn poisoned(&self) -> bool {
+        self.failed
+    }
+
     fn sign(&mut self, url: &str, product: &str) -> Result<String, String> {
         if self.failed {
             return Err("JavaScript engine unavailable after a timeout".into());

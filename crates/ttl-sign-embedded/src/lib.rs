@@ -61,6 +61,11 @@ pub trait Engine: Sized {
 
     /// Sign one URL. `product` is the driver's name for it — see [`product_arg`].
     fn sign(&mut self, url: &str, product: &str) -> Result<String, String>;
+
+    /// Whether an interrupted script left the runtime unsafe to reuse.
+    fn poisoned(&self) -> bool {
+        false
+    }
 }
 
 /// Environment the sandbox reports while signing.
@@ -377,7 +382,16 @@ fn worker<E: Engine>(
             continue;
         }
         let answer = engine.sign(&request.url, product_arg(request.product));
+        let poisoned = engine.poisoned();
         let _ = request.reply.send(answer);
+        if poisoned {
+            match E::start(&bundle, &options) {
+                Ok(replacement) => engine = replacement,
+                Err(_) => {
+                    counters.failures.fetch_add(1, Ordering::Relaxed);
+                }
+            }
+        }
     }
 }
 
