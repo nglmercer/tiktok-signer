@@ -87,6 +87,15 @@ async function connect(request: Request, env: Env): Promise<Response> {
   }
 
   const identity = await sessionIdentity(env);
+  if (auth.anonymous && identity.authenticated) {
+    throw new PublicError(
+      500,
+      'INTERNAL_ERROR',
+      'unauthenticated ticket access cannot use an authenticated TikTok session',
+      false,
+    );
+  }
+
   const room = await cachedRoomLookup(uniqueId, identity.cookie);
   if (!room.isLive) {
     return json({
@@ -178,12 +187,12 @@ function validateSignedSocketUrl(raw: string, roomId: string): void {
   }
 }
 
-function authenticate(request: Request, env: Env): { ok: true } | { ok: false; response: Response } {
+function authenticate(request: Request, env: Env): { ok: true; anonymous: boolean } | { ok: false; response: Response } {
   const keys = parseApiKeys(env.API_KEYS);
   if (keys.size === 0) {
     // A workers.dev route is public by default. Unlike the loopback-first Rust broker, anonymous
     // operation must therefore be an explicit deployment choice rather than the accidental default.
-    if (env.ALLOW_UNAUTHENTICATED === 'true') return { ok: true };
+    if (env.ALLOW_UNAUTHENTICATED === 'true') return { ok: true, anonymous: true };
     return {
       ok: false,
       response: errorResponse(
@@ -202,7 +211,7 @@ function authenticate(request: Request, env: Env): { ok: true } | { ok: false; r
   if (!keys.has(token)) {
     return { ok: false, response: errorResponse(401, 'INVALID_API_KEY', 'API key is invalid', false) };
   }
-  return { ok: true };
+  return { ok: true, anonymous: false };
 }
 
 function parseApiKeys(raw = ''): Map<string, string> {
