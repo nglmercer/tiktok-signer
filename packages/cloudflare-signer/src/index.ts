@@ -14,6 +14,7 @@ export interface Env {
   TTL_SESSION_COOKIE?: string;
   CF_SIGNER_DEBUG?: string;
   ALLOW_UNAUTHENTICATED?: string;
+  TTL_ALLOWED_ORIGINS?: string;
 }
 
 interface SessionIdentity {
@@ -49,6 +50,20 @@ const roomCache = new Map<string, { expires: number; room: RoomLookup }>();
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
+    const origin = request.headers.get('origin');
+    if (origin && !originAllowed(env, origin)) return new Response(null, { status: 403 });
+    if (request.method === 'OPTIONS' && !origin) return new Response(null, { status: 403 });
+    const response = await route(request, env);
+    response.headers.set('cache-control', 'no-store');
+    if (origin) {
+      response.headers.set('access-control-allow-origin', origin);
+      response.headers.append('vary', 'Origin');
+    }
+    return response;
+  },
+};
+
+async function route(request: Request, env: Env): Promise<Response> {
     if (request.method === 'OPTIONS') return cors(new Response(null, { status: 204 }));
 
     const url = new URL(request.url);
@@ -76,8 +91,7 @@ export default {
     } catch (error) {
       return cors(errorForException(error));
     }
-  },
-};
+}
 
 async function connect(request: Request, env: Env): Promise<Response> {
   const auth = authenticate(request, env);
@@ -448,11 +462,17 @@ function json(value: unknown, status = 200): Response {
 }
 
 function cors(response: Response): Response {
-  response.headers.set('access-control-allow-origin', '*');
   response.headers.set('access-control-allow-methods', 'GET, POST, OPTIONS');
   response.headers.set('access-control-allow-headers', 'authorization, content-type, x-request-id');
-  response.headers.set('access-control-max-age', '86400');
+  response.headers.set('access-control-max-age', '600');
   return response;
+}
+
+function originAllowed(env: Env, origin: string): boolean {
+  return (env.TTL_ALLOWED_ORIGINS ?? '')
+    .split(',')
+    .map((value) => value.trim())
+    .some((value) => value === origin && (value.startsWith('https://') || value.startsWith('http://')));
 }
 
 function stringValue(value: unknown): string | undefined {
