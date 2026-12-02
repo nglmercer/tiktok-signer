@@ -67,10 +67,15 @@ fn counts(payload: &[u8], room: u64) -> Result<Vec<Count>, ()> {
         let (metric, count, group_id) = match row.event {
             Some(LiveEvent::Like(like)) => ("likes", like.count, None),
             Some(LiveEvent::Chat(_)) => ("comments", 1, None),
-            Some(LiveEvent::Gift(gift))
-                if gift.repeat_end && gift.repeat_count > 0 && gift.group_id > 0 =>
-            {
-                ("gifts", gift.repeat_count, Some(gift.group_id.to_string()))
+            Some(LiveEvent::Gift(gift)) if gift.group_id == 0 => {
+                ("gifts", gift.repeat_count.max(1), None)
+            }
+            Some(LiveEvent::Gift(gift)) if gift.repeat_end && gift.group_id > 0 => {
+                (
+                    "gifts",
+                    gift.repeat_count.max(1),
+                    Some(gift.group_id.to_string()),
+                )
             }
             Some(LiveEvent::Social(social)) if social.action == 1 => ("follows", 1, None),
             Some(LiveEvent::Social(social)) if social.action == 3 => ("shares", 1, None),
