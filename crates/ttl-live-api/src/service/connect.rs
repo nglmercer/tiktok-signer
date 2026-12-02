@@ -277,25 +277,52 @@ impl ConnectService {
         customer_id: &str,
         request_id: u64,
     ) -> Result<ConnectResponse, ApiError> {
-        self.connect_with_resolver(unique_id, customer_id, request_id, self.resolver.clone())
-            .await
+        self.connect_inner(
+            unique_id,
+            customer_id,
+            request_id,
+            self.resolver.clone(),
+            None,
+        )
+        .await
     }
 
-    /// Resolve and sign through a caller-selected transport while sharing cache, limits, and signer.
-    pub async fn connect_with_resolver(
+    /// Resolve and sign through the engagement transport while sharing limits and signer.
+    pub(crate) async fn connect_with_resolver(
         &self,
         unique_id: &str,
         customer_id: &str,
         request_id: u64,
         resolver: Arc<dyn RoomResolver>,
     ) -> Result<ConnectResponse, ApiError> {
+        self.connect_inner(unique_id, customer_id, request_id, resolver, Some("event"))
+            .await
+    }
+
+    async fn connect_inner(
+        &self,
+        unique_id: &str,
+        customer_id: &str,
+        request_id: u64,
+        resolver: Arc<dyn RoomResolver>,
+        cache_scope: Option<&'static str>,
+    ) -> Result<ConnectResponse, ApiError> {
         let unique_id = normalize_unique_id(unique_id)?;
+        let cache_key = match cache_scope {
+            // Unit separator cannot occur in a validated unique id, so scoped results
+            // cannot collide with the direct transport's cache entries.
+            Some(scope) => format!("{scope}\u{1f}{unique_id}"),
+            None => unique_id.clone(),
+        };
         let started = Instant::now();
         self.metrics
             .connect_requests_total
             .fetch_add(1, Ordering::Relaxed);
 
-        let resolution = match self.resolve(&unique_id, request_id, resolver).await {
+        let resolution = match self
+            .resolve(&unique_id, &cache_key, request_id, resolver)
+            .await
+        {
             Ok(resolution) => resolution,
             Err(error) => {
                 self.record_error(&error);
@@ -332,7 +359,7 @@ impl ConnectService {
                         // A refusal commonly means a room just ended or moved. Do not retain the
                         // live result through the next reconnect ticket request.
                         if matches!(error, ApiError::TikTokRefused(_)) {
-                            self.cache.invalidate(&unique_id).await;
+                            self.cache.invalidate(&cache_key).await;
                         }
                         self.record_error(&error);
                         self.metrics
@@ -365,10 +392,11 @@ impl ConnectService {
     async fn resolve(
         &self,
         unique_id: &str,
+        cache_key: &str,
         request_id: u64,
         resolver: Arc<dyn RoomResolver>,
     ) -> Result<RoomResolution, ApiError> {
-        if let Some(value) = self.cache.get(unique_id).await {
+        if let Some(value) = self.cache.get(cache_key).await {
             self.metrics
                 .discovery_cache_hits_total
                 .fetch_add(1, Ordering::Relaxed);
@@ -381,16 +409,16 @@ impl ConnectService {
 
         let lease = FlightLease {
             flights: &self.flights,
-            key: unique_id,
+            key: cache_key,
             flight: {
                 let mut flights = self.flights.lock().unwrap_or_else(|e| e.into_inner());
-                if !flights.contains_key(unique_id)
+                if !flights.contains_key(cache_key)
                     && flights.len() >= self.config.max_concurrent_requests
                 {
                     return Err(ResolveFailure::Capacity.into());
                 }
                 flights
-                    .entry(unique_id.to_owned())
+                    .entry(cache_key.to_owned())
                     .or_insert_with(|| Arc::new(OnceCell::new()))
                     .clone()
             },
@@ -399,7 +427,7 @@ impl ConnectService {
             .flight
             .get_or_init(|| async {
                 // Another flight may have filled the cache after our initial miss.
-                if let Some(value) = self.cache.get(unique_id).await {
+                if let Some(value) = self.cache.get(cache_key).await {
                     return Ok(value);
                 }
                 let _slot = self
@@ -424,7 +452,7 @@ impl ConnectService {
                     .discovery_latency_seconds
                     .observe(started.elapsed());
                 if let Ok(value) = &result {
-                    self.cache.put(unique_id.to_owned(), value.clone()).await;
+                    self.cache.put(cache_key.to_owned(), value.clone()).await;
                 }
                 result
             })
@@ -560,7 +588,12 @@ mod tests {
             let cloned = service.clone();
             let task = tokio::spawn(async move {
                 cloned
-                    .resolve(&format!("creator{index}"), 1, cloned.resolver.clone())
+                    .resolve(
+                        &format!("creator{index}"),
+                        &format!("creator{index}"),
+                        1,
+                        cloned.resolver.clone(),
+                    )
                     .await
             });
             resolver.entered.notified().await;
@@ -709,13 +742,25 @@ mod tests {
             },
         });
 
+        let direct = service.connect("creator", "anonymous", 1).await.unwrap();
+        assert_eq!(direct.room_id.as_deref(), Some("7300"));
+        assert_eq!(default_calls.load(Ordering::Relaxed), 1);
+
+        let response = service
+            .connect_with_resolver("creator", "anonymous", 1, event_resolver.clone())
+            .await
+            .unwrap();
+        assert_eq!(response.room_id.as_deref(), Some("7400"));
+        assert_eq!(event_calls.load(Ordering::Relaxed), 1);
+
         let response = service
             .connect_with_resolver("creator", "anonymous", 1, event_resolver)
             .await
             .unwrap();
-
         assert_eq!(response.room_id.as_deref(), Some("7400"));
-        assert_eq!(default_calls.load(Ordering::Relaxed), 0);
+        let direct = service.connect("creator", "anonymous", 1).await.unwrap();
+        assert_eq!(direct.room_id.as_deref(), Some("7300"));
+        assert_eq!(default_calls.load(Ordering::Relaxed), 1);
         assert_eq!(event_calls.load(Ordering::Relaxed), 1);
     }
 
