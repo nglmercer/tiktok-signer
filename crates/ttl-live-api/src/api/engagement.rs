@@ -70,13 +70,11 @@ fn counts(payload: &[u8], room: u64) -> Result<Vec<Count>, ()> {
             Some(LiveEvent::Gift(gift)) if gift.group_id == 0 => {
                 ("gifts", gift.repeat_count.max(1), None)
             }
-            Some(LiveEvent::Gift(gift)) if gift.repeat_end && gift.group_id > 0 => {
-                (
-                    "gifts",
-                    gift.repeat_count.max(1),
-                    Some(gift.group_id.to_string()),
-                )
-            }
+            Some(LiveEvent::Gift(gift)) if gift.repeat_end && gift.group_id > 0 => (
+                "gifts",
+                gift.repeat_count.max(1),
+                Some(gift.group_id.to_string()),
+            ),
             Some(LiveEvent::Social(social)) if social.action == 1 => ("follows", 1, None),
             Some(LiveEvent::Social(social)) if social.action == 3 => ("shares", 1, None),
             _ => continue,
@@ -142,7 +140,13 @@ pub async fn engagement(
         Ok(v) => v,
         Err(e) => return error_response(e, rid),
     };
-    let ticket = match service.connect(&handle, &customer, rid).await {
+    let Some(resolver) = service.event_resolver.clone() else {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    };
+    let ticket = match service
+        .connect_with_resolver(&handle, &customer, rid, resolver)
+        .await
+    {
         Ok(v) => v,
         Err(e) => return error_response(e, rid),
     };

@@ -146,6 +146,7 @@ pub fn normalize_unique_id(input: &str) -> Result<String, ApiError> {
 pub struct ConnectService {
     pub(crate) config: AppConfig,
     pub(crate) resolver: Arc<dyn RoomResolver>,
+    pub(crate) event_resolver: Option<Arc<dyn RoomResolver>>,
     pub(crate) signer: Arc<dyn ConnectionSigner>,
     pub(crate) cache: RoomCache,
     pub(crate) flights: Mutex<HashMap<String, ResolutionFlight>>,
@@ -173,6 +174,16 @@ impl ConnectService {
         signer: Arc<dyn ConnectionSigner>,
         config: AppConfig,
         metrics: Arc<Metrics>,
+    ) -> Arc<Self> {
+        Self::with_metrics_and_event_resolver(resolver, signer, config, metrics, None)
+    }
+
+    pub fn with_metrics_and_event_resolver(
+        resolver: Arc<dyn RoomResolver>,
+        signer: Arc<dyn ConnectionSigner>,
+        config: AppConfig,
+        metrics: Arc<Metrics>,
+        event_resolver: Option<Arc<dyn RoomResolver>>,
     ) -> Arc<Self> {
         metrics
             .signer_capacity
@@ -202,6 +213,7 @@ impl ConnectService {
             ),
             config,
             resolver,
+            event_resolver,
             signer,
             metrics,
             request_ids: AtomicU64::new(0),
@@ -265,13 +277,25 @@ impl ConnectService {
         customer_id: &str,
         request_id: u64,
     ) -> Result<ConnectResponse, ApiError> {
+        self.connect_with_resolver(unique_id, customer_id, request_id, self.resolver.clone())
+            .await
+    }
+
+    /// Resolve and sign through a caller-selected transport while sharing cache, limits, and signer.
+    pub async fn connect_with_resolver(
+        &self,
+        unique_id: &str,
+        customer_id: &str,
+        request_id: u64,
+        resolver: Arc<dyn RoomResolver>,
+    ) -> Result<ConnectResponse, ApiError> {
         let unique_id = normalize_unique_id(unique_id)?;
         let started = Instant::now();
         self.metrics
             .connect_requests_total
             .fetch_add(1, Ordering::Relaxed);
 
-        let resolution = match self.resolve(&unique_id, request_id).await {
+        let resolution = match self.resolve(&unique_id, request_id, resolver).await {
             Ok(resolution) => resolution,
             Err(error) => {
                 self.record_error(&error);
@@ -338,7 +362,12 @@ impl ConnectService {
         }
     }
 
-    async fn resolve(&self, unique_id: &str, request_id: u64) -> Result<RoomResolution, ApiError> {
+    async fn resolve(
+        &self,
+        unique_id: &str,
+        request_id: u64,
+        resolver: Arc<dyn RoomResolver>,
+    ) -> Result<RoomResolution, ApiError> {
         if let Some(value) = self.cache.get(unique_id).await {
             self.metrics
                 .discovery_cache_hits_total
@@ -384,7 +413,7 @@ impl ConnectService {
                 let started = Instant::now();
                 let result = match tokio::time::timeout(
                     self.config.request_timeout,
-                    self.resolver.resolve(unique_id.to_owned()),
+                    resolver.resolve(unique_id.to_owned()),
                 )
                 .await
                 {
@@ -529,8 +558,11 @@ mod tests {
             ConnectService::new(resolver.clone(), Arc::new(MockSigner), AppConfig::default());
         for index in 0..20 {
             let cloned = service.clone();
-            let task =
-                tokio::spawn(async move { cloned.resolve(&format!("creator{index}"), 1).await });
+            let task = tokio::spawn(async move {
+                cloned
+                    .resolve(&format!("creator{index}"), 1, cloned.resolver.clone())
+                    .await
+            });
             resolver.entered.notified().await;
             task.abort();
             assert!(task.await.unwrap_err().is_cancelled());
@@ -650,6 +682,41 @@ mod tests {
             assert_eq!(response.status, ConnectStatus::Live);
         }
         assert_eq!(calls.load(Ordering::Relaxed), 1);
+    }
+
+    #[tokio::test]
+    async fn caller_selected_resolver_is_used_for_discovery() {
+        let default_calls = Arc::new(AtomicU64::new(0));
+        let event_calls = Arc::new(AtomicU64::new(0));
+        let service = ConnectService::new(
+            Arc::new(MockResolver {
+                calls: default_calls.clone(),
+                result: RoomResolution::Live {
+                    room_id: "7300".into(),
+                    status: 2,
+                    nickname: "Creator".into(),
+                },
+            }),
+            Arc::new(MockSigner),
+            AppConfig::default(),
+        );
+        let event_resolver = Arc::new(MockResolver {
+            calls: event_calls.clone(),
+            result: RoomResolution::Live {
+                room_id: "7400".into(),
+                status: 2,
+                nickname: "Creator".into(),
+            },
+        });
+
+        let response = service
+            .connect_with_resolver("creator", "anonymous", 1, event_resolver)
+            .await
+            .unwrap();
+
+        assert_eq!(response.room_id.as_deref(), Some("7400"));
+        assert_eq!(default_calls.load(Ordering::Relaxed), 0);
+        assert_eq!(event_calls.load(Ordering::Relaxed), 1);
     }
 
     #[tokio::test]
