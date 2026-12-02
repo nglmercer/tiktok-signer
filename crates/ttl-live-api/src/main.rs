@@ -84,9 +84,16 @@ async fn main() -> Result<()> {
     )
     .context("could not build the headless signer backend")?;
 
-    let discovery = DiscoveryClient::with_timeout(&preset, config.request_timeout)
-        .context("could not build the TikTok discovery client")?
-        .with_session(session.to_cookie_string());
+    let event_proxy = std::env::var("TTL_EVENT_PROXY")
+        .ok()
+        .filter(|proxy| !proxy.is_empty());
+    let discovery = DiscoveryClient::with_timeout_and_proxy(
+        &preset,
+        config.request_timeout,
+        event_proxy.as_deref(),
+    )
+    .context("could not build the TikTok discovery client")?
+    .with_session(session.to_cookie_string());
     let resolver = Arc::new(DiscoveryResolver::new(discovery));
     let signer = Arc::new(BackendSigner::new(Arc::new(backend)));
     let service = ConnectService::with_metrics(resolver, signer, config.clone(), metrics);
