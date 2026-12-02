@@ -1,0 +1,440 @@
+import {
+  IDENTITY,
+  PATH,
+  SOCKET_HOST,
+  socketConfig,
+  socketQuery,
+} from '../../tiktok-live/src/transport-query.js';
+import { USER_AGENT } from '../../tiktok-live/src/user-agent.js';
+
+import { CloudflareSigner, PRODUCT } from './signer.js';
+
+export interface Env {
+  API_KEYS?: string;
+  TTL_SESSION_COOKIE?: string;
+  CF_SIGNER_DEBUG?: string;
+  ALLOW_UNAUTHENTICATED?: string;
+}
+
+interface SessionIdentity {
+  cookie: string;
+  authenticated: boolean;
+  deviceId?: string;
+}
+
+interface RoomLookup {
+  uniqueId: string;
+  roomId: string;
+  nickname: string;
+  status: number;
+  isLive: boolean;
+}
+
+const GUEST_BOOTSTRAP_URL = 'https://www.tiktok.com/live';
+const ROOM_STATUS_LIVE = 2;
+const FALLBACK_DEVICE_ID = '7300000000000000001';
+const MAX_UNIQUE_ID_LENGTH = 24;
+
+let guestIdentity: Promise<SessionIdentity> | undefined;
+const signers = new Map<string, Promise<CloudflareSigner>>();
+const roomCache = new Map<string, { expires: number; room: RoomLookup }>();
+
+export default {
+  async fetch(request: Request, env: Env): Promise<Response> {
+    if (request.method === 'OPTIONS') return cors(new Response(null, { status: 204 }));
+
+    const url = new URL(request.url);
+    try {
+      if (url.pathname === '/healthz') {
+        return cors(json({ status: 'ok' }));
+      }
+      if (url.pathname === '/readyz') {
+        // Worker initialization is lazy and isolate-local; unlike the long-lived Rust broker there
+        // is no single warm signer process to report on before the first request.
+        return cors(json({ status: 'ok', mode: 'serverless-lazy' }));
+      }
+      if (url.pathname === '/metrics') {
+        return cors(new Response('# ttl_cloudflare_worker_metrics 1\n', {
+          headers: { 'content-type': 'text/plain; version=0.0.4; charset=utf-8' },
+        }));
+      }
+      if (url.pathname === '/v1/connect' && request.method === 'POST') {
+        return cors(await connect(request, env));
+      }
+      if (url.pathname === '/debug/benchmark' && env.CF_SIGNER_DEBUG === 'true') {
+        return cors(await benchmark(request, env));
+      }
+      return cors(errorResponse(404, 'NOT_FOUND', 'route not found', false));
+    } catch (error) {
+      return cors(errorForException(error));
+    }
+  },
+};
+
+async function connect(request: Request, env: Env): Promise<Response> {
+  const auth = authenticate(request, env);
+  if (!auth.ok) return auth.response;
+
+  let input: unknown;
+  try {
+    input = await request.json();
+  } catch {
+    return errorResponse(400, 'INVALID_UNIQUE_ID', 'uniqueId must be a valid TikTok username', false);
+  }
+  const uniqueId = normalizeUniqueId(isRecord(input) ? input.uniqueId : undefined);
+  if (!uniqueId) {
+    return errorResponse(400, 'INVALID_UNIQUE_ID', 'uniqueId must be a valid TikTok username', false);
+  }
+
+  const identity = await sessionIdentity(env);
+  const room = await cachedRoomLookup(uniqueId, identity.cookie);
+  if (!room.isLive) {
+    return json({
+      version: 1,
+      uniqueId,
+      status: 'offline',
+    });
+  }
+
+  const jar = parseCookies(identity.cookie);
+  const deviceId = identity.deviceId || jar.get('tt_webid_v2') || jar.get('tt_webid') || FALLBACK_DEVICE_ID;
+  const config = socketConfig({
+    roomId: room.roomId,
+    deviceId,
+    identity: IDENTITY.audience,
+    socketHost: SOCKET_HOST.global,
+  });
+  const unsignedUrl = `${config.socketHost}${PATH.wsReuseSupplement}?${socketQuery(config)}`;
+  const signer = await signerFor(identity.cookie);
+  const signedUrl = signer.sign(unsignedUrl, PRODUCT.ws);
+  validateSignedSocketUrl(signedUrl, room.roomId);
+
+  return json({
+    version: 1,
+    uniqueId,
+    roomId: room.roomId,
+    status: 'live',
+    connection: {
+      url: signedUrl,
+      cookies: identity.cookie,
+      userAgent: USER_AGENT,
+    },
+  });
+}
+
+async function benchmark(request: Request, env: Env): Promise<Response> {
+  const auth = authenticate(request, env);
+  if (!auth.ok) return auth.response;
+
+  const url = new URL(request.url);
+  const iterations = Math.max(1, Math.min(50, Number(url.searchParams.get('iterations') ?? '20') || 20));
+  const cookie = env.TTL_SESSION_COOKIE?.trim() ?? '';
+  const signer = await signerFor(cookie);
+  const sample = `${SOCKET_HOST.global}${PATH.wsReuseSupplement}?${socketQuery(socketConfig({
+    roomId: '1234567890123456789',
+    deviceId: FALLBACK_DEVICE_ID,
+  }))}`;
+
+  let signed = signer.sign(sample, PRODUCT.ws);
+  const times: number[] = [];
+  for (let index = 0; index < iterations; index += 1) {
+    const started = performance.now();
+    signed = signer.sign(sample, PRODUCT.ws);
+    times.push(performance.now() - started);
+  }
+  times.sort((left, right) => left - right);
+  const percentile = (portion: number) => times[Math.min(times.length - 1, Math.floor(times.length * portion))] ?? 0;
+  return json({
+    iterations,
+    milliseconds: {
+      min: round(times[0] ?? 0),
+      p50: round(percentile(0.5)),
+      p95: round(percentile(0.95)),
+      max: round(times[times.length - 1] ?? 0),
+    },
+    signature: {
+      hasGnarly: signed.includes('&X-Gnarly='),
+      bytes: signed.length,
+    },
+    note: 'local wall-clock measurements inside this isolate, not Cloudflare billable CPU telemetry',
+  });
+}
+
+function validateSignedSocketUrl(raw: string, roomId: string): void {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new PublicError(502, 'SIGN_FAILED', 'signer returned a malformed WebSocket URL', true);
+  }
+  const validHost = url.hostname === 'webcast-ws.tiktok.com'
+    || url.hostname === 'webcast-ws.us.tiktok.com'
+    || url.hostname === 'webcast-ws.eu.tiktok.com';
+  if (url.protocol !== 'wss:' || !validHost || url.pathname !== PATH.wsReuseSupplement) {
+    throw new PublicError(502, 'SIGN_FAILED', 'signer returned an unexpected WebSocket endpoint', true);
+  }
+  if (url.searchParams.get('room_id') !== roomId || !url.searchParams.get('X-Gnarly')) {
+    throw new PublicError(502, 'SIGN_FAILED', 'signer returned a descriptor missing its room or signature', true);
+  }
+}
+
+function authenticate(request: Request, env: Env): { ok: true } | { ok: false; response: Response } {
+  const keys = parseApiKeys(env.API_KEYS);
+  if (keys.size === 0) {
+    // A workers.dev route is public by default. Unlike the loopback-first Rust broker, anonymous
+    // operation must therefore be an explicit deployment choice rather than the accidental default.
+    if (env.ALLOW_UNAUTHENTICATED === 'true') return { ok: true };
+    return {
+      ok: false,
+      response: errorResponse(
+        401,
+        'AUTHENTICATION_REQUIRED',
+        'API_KEYS must be configured, or ALLOW_UNAUTHENTICATED must explicitly be true',
+        false,
+      ),
+    };
+  }
+  const header = request.headers.get('authorization') ?? '';
+  const token = header.startsWith('Bearer ') ? header.slice('Bearer '.length) : '';
+  if (!token) {
+    return { ok: false, response: errorResponse(401, 'AUTHENTICATION_REQUIRED', 'authentication is required', false) };
+  }
+  if (!keys.has(token)) {
+    return { ok: false, response: errorResponse(401, 'INVALID_API_KEY', 'API key is invalid', false) };
+  }
+  return { ok: true };
+}
+
+function parseApiKeys(raw = ''): Map<string, string> {
+  const keys = new Map<string, string>();
+  for (const entry of raw.split(',')) {
+    const trimmed = entry.trim();
+    if (!trimmed) continue;
+    const separator = trimmed.indexOf('=');
+    if (separator > 0) keys.set(trimmed.slice(0, separator), trimmed.slice(separator + 1));
+    else keys.set(trimmed, 'default');
+  }
+  return keys;
+}
+
+async function sessionIdentity(env: Env): Promise<SessionIdentity> {
+  const configured = env.TTL_SESSION_COOKIE?.trim();
+  if (configured) {
+    const jar = parseCookies(configured);
+    const deviceId = jar.get('tt_webid_v2') || jar.get('tt_webid');
+    return {
+      cookie: configured,
+      authenticated: jar.has('sessionid'),
+      ...(deviceId ? { deviceId } : {}),
+    };
+  }
+
+  guestIdentity ??= bootstrapGuestIdentity().catch((error: unknown) => {
+    guestIdentity = undefined;
+    throw error;
+  });
+  return guestIdentity;
+}
+
+async function bootstrapGuestIdentity(): Promise<SessionIdentity> {
+  const response = await fetch(GUEST_BOOTSTRAP_URL, {
+    headers: {
+      'user-agent': USER_AGENT,
+      'accept-language': 'en-US,en;q=0.9',
+    },
+    signal: AbortSignal.timeout(15_000),
+  });
+  const jar = new Map<string, string>();
+  absorbCookies(jar, response);
+  await response.arrayBuffer();
+
+  if (response.status === 403 || response.status === 429) {
+    throw new PublicError(502, 'TIKTOK_REFUSED', `TikTok refused anonymous guest bootstrap (HTTP ${response.status})`, false);
+  }
+  if (!response.ok) {
+    throw new PublicError(502, 'DISCOVERY_FAILED', `TikTok anonymous guest bootstrap returned HTTP ${response.status}`, true);
+  }
+  if (!jar.get('ttwid')) {
+    throw new PublicError(502, 'DISCOVERY_FAILED', 'TikTok anonymous guest bootstrap returned no usable guest identity', true);
+  }
+  const deviceId = jar.get('tt_webid_v2') || jar.get('tt_webid');
+  return {
+    cookie: cookieHeader(jar),
+    authenticated: false,
+    ...(deviceId ? { deviceId } : {}),
+  };
+}
+
+async function cachedRoomLookup(uniqueId: string, cookie: string): Promise<RoomLookup> {
+  const key = uniqueId.toLowerCase();
+  const cached = roomCache.get(key);
+  if (cached && cached.expires > Date.now()) return cached.room;
+  const room = await roomLookup(uniqueId, cookie);
+  // Match the broker's coarse TTLs: live tickets may move, while offline state changes less
+  // operationally quickly. The cache is isolate-local, which is the expected Workers trade-off.
+  roomCache.set(key, {
+    room,
+    expires: Date.now() + (room.isLive ? 30_000 : 15_000),
+  });
+  if (roomCache.size > 1_000) roomCache.clear();
+  return room;
+}
+
+async function roomLookup(uniqueId: string, cookie: string): Promise<RoomLookup> {
+  const lookupUrl = `https://www.tiktok.com/api-live/user/room/?aid=1988&sourceType=54&uniqueId=${encodeURIComponent(uniqueId)}`;
+  const response = await fetch(lookupUrl, {
+    headers: {
+      'user-agent': USER_AGENT,
+      referer: 'https://www.tiktok.com/',
+      ...(cookie ? { cookie } : {}),
+    },
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!response.ok) {
+    throw new PublicError(502, 'DISCOVERY_FAILED', `TikTok room lookup returned HTTP ${response.status}`, true);
+  }
+  let body: unknown;
+  try {
+    body = await response.json();
+  } catch {
+    throw new PublicError(502, 'DISCOVERY_FAILED', 'TikTok room lookup returned invalid JSON', true);
+  }
+  if (!isRecord(body) || !isRecord(body.data) || !isRecord(body.data.user)) {
+    throw new PublicError(404, 'USER_NOT_FOUND', 'TikTok user could not be resolved', false);
+  }
+  const user = body.data.user;
+  const liveRoom = isRecord(body.data.liveRoom) ? body.data.liveRoom : {};
+  const status = numberValue(user.status) ?? numberValue(liveRoom.status) ?? 0;
+  const roomId = idValue(user.roomId);
+  return {
+    uniqueId: stringValue(user.uniqueId) ?? uniqueId,
+    roomId,
+    nickname: stringValue(user.nickname) ?? '',
+    status,
+    isLive: status === ROOM_STATUS_LIVE && roomId !== '' && roomId !== '0',
+  };
+}
+
+async function signerFor(cookie: string): Promise<CloudflareSigner> {
+  const key = `${USER_AGENT}\n${cookie}`;
+  let signer = signers.get(key);
+  if (!signer) {
+    signer = CloudflareSigner.create({ userAgent: USER_AGENT, cookie }).catch((error: unknown) => {
+      signers.delete(key);
+      throw error;
+    });
+    signers.set(key, signer);
+  }
+  return signer;
+}
+
+function normalizeUniqueId(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const input = value.trim();
+  if (input.startsWith('@@')) return null;
+  const normalized = input.startsWith('@') ? input.slice(1) : input;
+  if (!normalized || normalized.length > MAX_UNIQUE_ID_LENGTH) return null;
+  if (![...normalized].every((character) => /[a-zA-Z0-9._]/.test(character))) return null;
+  return normalized;
+}
+
+function parseCookies(raw: string): Map<string, string> {
+  const jar = new Map<string, string>();
+  for (const part of String(raw).split(';')) {
+    const eq = part.indexOf('=');
+    if (eq > 0) jar.set(part.slice(0, eq).trim(), part.slice(eq + 1).trim());
+  }
+  return jar;
+}
+
+function cookieHeader(jar: ReadonlyMap<string, string>): string {
+  return [...jar].map(([name, value]) => `${name}=${value}`).join('; ');
+}
+
+function absorbCookies(jar: Map<string, string>, response: Response): void {
+  const headers = response.headers as Headers & { getSetCookie?: () => string[] };
+  const lines = typeof headers.getSetCookie === 'function'
+    ? headers.getSetCookie()
+    : splitSetCookie(headers.get('set-cookie'));
+  for (const line of lines) {
+    const pair = line.split(';', 1)[0];
+    if (pair === undefined) continue;
+    const eq = pair.indexOf('=');
+    if (eq > 0) jar.set(pair.slice(0, eq).trim(), pair.slice(eq + 1));
+  }
+}
+
+function splitSetCookie(raw: string | null): string[] {
+  if (!raw) return [];
+  return raw.split(/,(?=\s*[^=;,]+=[^=;,]+)/).map((part) => part.trim()).filter(Boolean);
+}
+
+function errorForException(error: unknown): Response {
+  if (error instanceof PublicError) return errorResponse(error.status, error.code, error.message, error.retryable);
+  const message = error instanceof Error ? error.message : String(error);
+  if (message.includes('signing failed') || message.includes('signing bundle')) {
+    return errorResponse(502, 'SIGN_FAILED', message, true);
+  }
+  return errorResponse(500, 'INTERNAL_ERROR', 'internal server error', false);
+}
+
+class PublicError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    message: string,
+    readonly retryable: boolean,
+  ) {
+    super(message);
+  }
+}
+
+function errorResponse(status: number, code: string, message: string, retryable: boolean, retryAfterMs?: number): Response {
+  return json({
+    error: {
+      code,
+      message,
+      retryable,
+      ...(retryAfterMs === undefined ? {} : { retryAfterMs }),
+    },
+  }, status);
+}
+
+function json(value: unknown, status = 200): Response {
+  return new Response(JSON.stringify(value), {
+    status,
+    headers: { 'content-type': 'application/json; charset=utf-8' },
+  });
+}
+
+function cors(response: Response): Response {
+  response.headers.set('access-control-allow-origin', '*');
+  response.headers.set('access-control-allow-methods', 'GET, POST, OPTIONS');
+  response.headers.set('access-control-allow-headers', 'authorization, content-type, x-request-id');
+  response.headers.set('access-control-max-age', '86400');
+  return response;
+}
+
+function stringValue(value: unknown): string | undefined {
+  return typeof value === 'string' && value ? value : undefined;
+}
+
+function numberValue(value: unknown): number | undefined {
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (typeof value === 'string' && value && Number.isFinite(Number(value))) return Number(value);
+  return undefined;
+}
+
+function idValue(value: unknown): string {
+  if (typeof value === 'string' && /^\d+$/.test(value)) return value;
+  if (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0) return String(value);
+  return '';
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function round(value: number): number {
+  return Math.round(value * 100) / 100;
+}

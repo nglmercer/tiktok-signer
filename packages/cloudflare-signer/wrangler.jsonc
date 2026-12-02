@@ -1,0 +1,13 @@
+{
+  "name": "ttl-live-signer",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-17",
+  "workers_dev": true,
+  "build": {
+    "command": "node scripts/build-bootstrap.mjs",
+    "watch_dir": "../tiktok-live/vendor"
+  },
+  "vars": {
+    "CF_SIGNER_DEBUG": "false"
+  }
+}

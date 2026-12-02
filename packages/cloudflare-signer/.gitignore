@@ -1,0 +1,5 @@
+node_modules/
+dist/
+.wrangler/
+src/bootstrap.generated.ts
+src/quickjs.wasm
