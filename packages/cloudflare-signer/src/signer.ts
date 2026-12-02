@@ -41,9 +41,20 @@ function engine(): Promise<QuickJSWASMModule> {
   });
 }
 
-let bundleSource: Promise<string> | undefined;
+interface BundleCacheEntry {
+  started: number;
+  settled: boolean;
+  promise: Promise<string>;
+}
+
+const PENDING_BUNDLE_MS = 20_000;
+let bundleSource: BundleCacheEntry | undefined;
 export function loadBundle(): Promise<string> {
-  return bundleSource ??= fetch(BUNDLE_URL)
+  if (bundleSource && (bundleSource.settled || Date.now() - bundleSource.started <= PENDING_BUNDLE_MS)) {
+    return bundleSource.promise;
+  }
+
+  const promise = fetch(BUNDLE_URL, { signal: AbortSignal.timeout(15_000) })
     .then(async (response) => {
       if (!response.ok) throw new Error(`could not download the signing bundle: HTTP ${response.status}`);
       const source = await response.text();
@@ -52,11 +63,17 @@ export function loadBundle(): Promise<string> {
         throw new Error('the signing bundle did not match its expected SHA-256');
       }
       return source;
-    })
-    .catch((error: unknown) => {
-      bundleSource = undefined;
-      throw error;
     });
+  const entry: BundleCacheEntry = { started: Date.now(), settled: false, promise };
+  promise.then(
+    () => { entry.settled = true; },
+    () => {
+      entry.settled = true;
+      if (bundleSource === entry) bundleSource = undefined;
+    },
+  );
+  bundleSource = entry;
+  return promise;
 }
 
 async function sha256Hex(source: string): Promise<string> {

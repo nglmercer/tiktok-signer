@@ -35,8 +35,16 @@ const ROOM_STATUS_LIVE = 2;
 const FALLBACK_DEVICE_ID = '7300000000000000001';
 const MAX_UNIQUE_ID_LENGTH = 24;
 
-let guestIdentity: Promise<SessionIdentity> | undefined;
-const signers = new Map<string, Promise<CloudflareSigner>>();
+interface AsyncCacheEntry<T> {
+  started: number;
+  settled: boolean;
+  promise: Promise<T>;
+}
+
+const PENDING_BOOTSTRAP_MS = 20_000;
+const PENDING_SIGNER_MS = 25_000;
+const guestIdentities = new Map<string, AsyncCacheEntry<SessionIdentity>>();
+const signers = new Map<string, AsyncCacheEntry<CloudflareSigner>>();
 const roomCache = new Map<string, { expires: number; room: RoomLookup }>();
 
 export default {
@@ -238,11 +246,12 @@ async function sessionIdentity(env: Env): Promise<SessionIdentity> {
     };
   }
 
-  guestIdentity ??= bootstrapGuestIdentity().catch((error: unknown) => {
-    guestIdentity = undefined;
-    throw error;
-  });
-  return guestIdentity;
+  return cachedPromise(
+    guestIdentities,
+    'guest',
+    PENDING_BOOTSTRAP_MS,
+    () => bootstrapGuestIdentity(),
+  );
 }
 
 async function bootstrapGuestIdentity(): Promise<SessionIdentity> {
@@ -325,16 +334,38 @@ async function roomLookup(uniqueId: string, cookie: string): Promise<RoomLookup>
 }
 
 async function signerFor(cookie: string): Promise<CloudflareSigner> {
-  const key = `${USER_AGENT}\n${cookie}`;
-  let signer = signers.get(key);
-  if (!signer) {
-    signer = CloudflareSigner.create({ userAgent: USER_AGENT, cookie }).catch((error: unknown) => {
-      signers.delete(key);
-      throw error;
-    });
-    signers.set(key, signer);
+  return cachedPromise(
+    signers,
+    `${USER_AGENT}\n${cookie}`,
+    PENDING_SIGNER_MS,
+    () => CloudflareSigner.create({ userAgent: USER_AGENT, cookie }),
+  );
+}
+
+function cachedPromise<T>(
+  cache: Map<string, AsyncCacheEntry<T>>,
+  key: string,
+  pendingMs: number,
+  create: () => Promise<T>,
+): Promise<T> {
+  const current = cache.get(key);
+  if (current && (current.settled || Date.now() - current.started <= pendingMs)) {
+    return current.promise;
   }
-  return signer;
+
+  // If a disconnected client leaves platform cancellation without rejecting the underlying
+  // operation, do not let that pending promise become a permanent isolate-local wedge.
+  const promise = create();
+  const entry: AsyncCacheEntry<T> = { started: Date.now(), settled: false, promise };
+  promise.then(
+    () => { entry.settled = true; },
+    () => {
+      entry.settled = true;
+      if (cache.get(key) === entry) cache.delete(key);
+    },
+  );
+  cache.set(key, entry);
+  return promise;
 }
 
 function normalizeUniqueId(value: unknown): string | null {
