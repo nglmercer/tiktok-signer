@@ -2,6 +2,8 @@ use ttl_live_discovery::{DiscoveryClient, DiscoveryError};
 use ttl_sign_core::room::RoomLookup;
 
 use super::{RoomResolution, ServiceFuture};
+use crate::error::is_session_expired_refusal;
+use crate::identity::SessionManager;
 
 /// Discovery failures are reduced to transport-safe classes before reaching the HTTP layer.
 #[derive(Debug, Clone, thiserror::Error)]
@@ -42,6 +44,124 @@ impl DiscoveryResolver {
 
     pub fn client(&self) -> &DiscoveryClient {
         &self.client
+    }
+}
+
+/// Discovery adapter that presents the session manager's current cookie snapshot.
+///
+/// `DiscoveryClient` is cheap to clone because `reqwest::Client` internally shares its connection
+/// pool; cloning here only replaces the cookie header for the current identity generation.
+pub struct SessionDiscoveryResolver {
+    base: DiscoveryClient,
+    sessions: std::sync::Arc<SessionManager>,
+}
+
+impl SessionDiscoveryResolver {
+    pub fn new(base: DiscoveryClient, sessions: std::sync::Arc<SessionManager>) -> Self {
+        Self { base, sessions }
+    }
+
+    fn client(&self) -> DiscoveryClient {
+        self.base
+            .clone()
+            .with_session(self.sessions.cookie_header())
+    }
+
+    /// Run one discovery operation, and if TikTok refuses it with a verified session-expired
+    /// signal, refresh the guest identity once and retry a single time against the new
+    /// generation. This is the point where the cookie is actually evaluated upstream —
+    /// unlike local signing, which can never observe a session refusal.
+    async fn with_refresh_retry<T, E, F, Fut>(
+        &self,
+        refusal: impl Fn(&E) -> Option<&str>,
+        op: F,
+    ) -> Result<T, E>
+    where
+        F: Fn(DiscoveryClient) -> Fut,
+        Fut: std::future::Future<Output = Result<T, E>>,
+    {
+        let before = self.sessions.snapshot();
+        let first = op(self.client()).await;
+        let expired = first
+            .as_ref()
+            .err()
+            .and_then(|error| refusal(error))
+            .map(is_session_expired_refusal)
+            .unwrap_or(false);
+        if !expired || !self.sessions.is_guest() {
+            return first;
+        }
+        match self.sessions.spawn_refresh_guest(before.generation).await {
+            Ok(Ok(refreshed)) if refreshed.generation != before.generation => {
+                op(self.client()).await
+            }
+            _ => first,
+        }
+    }
+}
+
+impl SnapshotProvider for SessionDiscoveryResolver {
+    fn room_info(
+        &self,
+        room_id: String,
+    ) -> ServiceFuture<'_, Result<ttl_sign_core::room::RoomInfo, DiscoveryError>> {
+        Box::pin(async move {
+            self.with_refresh_retry(
+                |error| match error {
+                    DiscoveryError::Refused(message) => Some(message.as_str()),
+                    _ => None,
+                },
+                move |client| {
+                    let room_id = room_id.clone();
+                    async move { client.room_info(&room_id).await }
+                },
+            )
+            .await
+        })
+    }
+
+    fn gift_list(
+        &self,
+        room_id: String,
+    ) -> ServiceFuture<'_, Result<std::sync::Arc<Vec<ttl_sign_core::room::Gift>>, DiscoveryError>>
+    {
+        Box::pin(async move {
+            self.with_refresh_retry(
+                |error| match error {
+                    DiscoveryError::Refused(message) => Some(message.as_str()),
+                    _ => None,
+                },
+                move |client| {
+                    let room_id = room_id.clone();
+                    async move { client.gift_list(&room_id).await.map(std::sync::Arc::new) }
+                },
+            )
+            .await
+        })
+    }
+}
+
+impl RoomResolver for SessionDiscoveryResolver {
+    fn resolve(
+        &self,
+        unique_id: String,
+    ) -> ServiceFuture<'_, Result<RoomResolution, ResolveFailure>> {
+        Box::pin(async move {
+            self.with_refresh_retry(
+                |error| match error {
+                    ResolveFailure::Refused(message) => Some(message.as_str()),
+                    _ => None,
+                },
+                move |client| {
+                    let unique_id = unique_id.clone();
+                    async move {
+                        let result = client.room_lookup(&unique_id).await;
+                        classify(&unique_id, result)
+                    }
+                },
+            )
+            .await
+        })
     }
 }
 
@@ -219,5 +339,96 @@ mod tests {
         };
         assert!(!room.is_live());
         assert_eq!(usable_room_id(&room.room_id), Some("123".into()));
+    }
+}
+
+#[cfg(test)]
+mod session_refresh_tests {
+    use super::*;
+    use crate::identity::{GuestBootstrapper, SignerFactory};
+    use crate::service::{ConnectionSigner, SignFailure, SignedConnection};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+    use ttl_live_discovery::identity::GuestIdentity;
+    use ttl_sign_core::{
+        ClientIdentity, CookieJar, DevicePreset, LocationPreset, Preset, ScreenPreset,
+    };
+
+    struct NoopSigner;
+    impl ConnectionSigner for NoopSigner {
+        fn sign_room(&self, _: String) -> ServiceFuture<'_, Result<SignedConnection, SignFailure>> {
+            Box::pin(async { Err(SignFailure::Unavailable("unused".into())) })
+        }
+        fn ready(&self) -> bool {
+            true
+        }
+        fn identity(&self) -> ClientIdentity {
+            ClientIdentity::new("test")
+        }
+    }
+
+    #[tokio::test]
+    async fn session_refusal_at_discovery_refreshes_once_and_retries_with_new_cookie() {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let bootstraps = Arc::new(AtomicUsize::new(0));
+        let bootstrapper: GuestBootstrapper = {
+            let bootstraps = bootstraps.clone();
+            Arc::new(move || {
+                let bootstraps = bootstraps.clone();
+                Box::pin(async move {
+                    bootstraps.fetch_add(1, Ordering::SeqCst);
+                    let mut cookies = CookieJar::new();
+                    cookies.set("ttwid", "fresh");
+                    Ok(GuestIdentity {
+                        cookies,
+                        device_id: None,
+                    })
+                })
+            })
+        };
+        let factory: SignerFactory =
+            Arc::new(|_| Ok(Arc::new(NoopSigner) as Arc<dyn ConnectionSigner>));
+        let mut initial = CookieJar::new();
+        initial.set("ttwid", "stale");
+        let sessions = Arc::new(SessionManager::guest(initial, bootstrapper, factory).unwrap());
+        let preset = Preset::new(
+            DevicePreset::chrome_linux(),
+            LocationPreset::us_east(),
+            ScreenPreset::FHD,
+        );
+        let base = DiscoveryClient::new(&preset).unwrap();
+        let resolver = SessionDiscoveryResolver::new(base, sessions.clone());
+
+        let calls = AtomicUsize::new(0);
+        let before = sessions.snapshot().generation;
+        let result: Result<String, ResolveFailure> = resolver
+            .with_refresh_retry(
+                |error| match error {
+                    ResolveFailure::Refused(message) => Some(message.as_str()),
+                    _ => None,
+                },
+                |client| {
+                    let seen_cookie = client.session_cookie().to_owned();
+                    let call = calls.fetch_add(1, Ordering::SeqCst);
+                    async move {
+                        if call == 0 {
+                            Err(ResolveFailure::Refused(
+                                "status_code=20003: login required".into(),
+                            ))
+                        } else {
+                            Ok(seen_cookie)
+                        }
+                    }
+                },
+            )
+            .await;
+
+        let cookie = result.expect("retry succeeds");
+        assert!(
+            cookie.contains("fresh"),
+            "retry must present refreshed cookie, got: {cookie}"
+        );
+        assert_eq!(bootstraps.load(Ordering::SeqCst), 1);
+        assert!(sessions.snapshot().generation > before);
     }
 }
