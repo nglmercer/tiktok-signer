@@ -3,7 +3,7 @@
 // This module runs in the browser, bundled on demand by Bun's dev server. The
 // backend is whichever ticket/relay service `apiUrl` points at: the Rust broker
 // or the Cloudflare Worker. The page fetches a ticket from `POST /v1/connect`,
-// then opens the service's WebSocket relay at `GET /v1/live?uniqueId=` (same
+// then opens the service's WebSocket relay with its short-lived relayToken (same
 // host, `ws(s)://` scheme). A page socket cannot set the Cookie/User-Agent
 // headers TikTok demands, so the service dials TikTok with the ticket headers
 // and pipes raw frames both ways — the page still owns the whole protocol
@@ -156,6 +156,7 @@ async function fetchDescriptor(apiUrl: string, apiKey: string | undefined, uniqu
     roomId?: string;
     status: "live" | "offline";
     connection?: ConnectionDescriptor;
+    relayToken?: string;
   };
 }
 
@@ -197,7 +198,7 @@ async function main() {
   const relay = new URL("/v1/live", apiUrl);
   relay.protocol = relay.protocol === "https:" ? "wss:" : "ws:";
   relay.searchParams.set("uniqueId", uniqueId);
-  if (apiKey) relay.searchParams.set("apiKey", apiKey);
+  if (ticket.relayToken) relay.searchParams.set("relayToken", ticket.relayToken);
 
   const socket = new WebSocket(relay.toString());
   socket.binaryType = "arraybuffer";

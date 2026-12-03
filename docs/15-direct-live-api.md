@@ -2,7 +2,8 @@
 
 `ttl-live-api` is a short-lived connection-ticket broker. Its public JSON operations are
 `POST /v1/connect` and `POST /v1/snapshot` with `{ "uniqueId": "@creator" }`; browsers may use
-the same handle through the WebSocket relay at `GET /v1/live`.
+the same handle through the WebSocket relay at `GET /v1/live` using the ticket's short-lived
+`relayToken`.
 
 The broker normalizes the handle, resolves the current room with `ttl-live-discovery`, caches the
 result briefly, coalesces simultaneous lookups for the same creator, and asks the warm embedded
@@ -78,6 +79,19 @@ Authenticated sessions are never refreshed automatically. In the Cloudflare Work
 guest bootstrap is retried once after a session-style refusal; authenticated `TTL_SESSION_COOKIE`
 deployments fail closed and must be updated by the operator.
 
+## Browser relay authorization
+
+Live `/v1/connect` responses include `relayToken`, an HMAC-signed token bound to the customer
+bucket and canonical creator handle. It expires after 90 seconds and is intended only for
+`GET /v1/live?uniqueId=<handle>&relayToken=<token>`, because browser WebSockets cannot send an
+`Authorization` header. Non-browser WebSocket clients may still send `Authorization: Bearer ...`;
+long-lived API keys are not accepted in relay URLs.
+
+`/v1/live` validates the WebSocket upgrade headers before discovery or signing. Plain HTTP probes
+therefore receive `426 UPGRADE_REQUIRED` immediately rather than causing TikTok lookup/signing
+work. When a real upgrade resolves to an offline creator, the relay still returns the same offline
+JSON contract instead of opening a socket.
+
 ## SDK
 
 ```powershell
@@ -96,7 +110,8 @@ reconnect.
 `examples/live-sdk-bun/` is a single page served directly by Bun with no JS server: the only
 backend is this Rust broker. The page reads the unique ID from its own query string, fetches a
 ticket from `POST /v1/connect`, then opens the broker's WebSocket relay at
-`GET /v1/live?uniqueId=` and reports everything with `console.log`/`console.error` only:
+`GET /v1/live?uniqueId=<handle>&relayToken=<token>` and reports everything with
+`console.log`/`console.error` only:
 
 ```powershell
 bun install --cwd examples/live-sdk-bun
@@ -108,8 +123,8 @@ bun ./examples/live-sdk-bun/index.html --console
 Cookie/User-Agent headers TikTok demands (a direct browser socket dies with an immediate
 1006), so `/v1/live` dials TikTok with the ticket headers and pipes raw frames both ways —
 the page still owns the protocol (enter-room, heartbeats, ACKs, decode). Offline creators
-answer the relay with the same JSON contract as `/v1/connect`, so no socket is opened for
-them. Set TTL_ALLOWED_ORIGINS=http://localhost:3000 before starting the broker to permit the check page. Browser requests from other origins are rejected by default; it
+answer real upgrade requests with the same JSON contract as `/v1/connect`, so no socket is opened
+for them. Set TTL_ALLOWED_ORIGINS=http://localhost:3000 before starting the broker to permit the check page. Browser requests from other origins are rejected by default; it
 binds loopback by default and should not be exposed publicly with those headers.
 
 The same page can use the Cloudflare Worker implementation of `/v1/connect` and `/v1/live`

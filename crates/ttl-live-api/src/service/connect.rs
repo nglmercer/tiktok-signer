@@ -13,6 +13,7 @@ use crate::error::ApiError;
 use crate::limiter::{ApiKeyStore, RateDecision, RateLimiter};
 use crate::metrics::Metrics;
 
+use super::relay_token::RelayTokenIssuer;
 use super::resolver::{ResolveFailure, RoomResolver, SnapshotProvider};
 use super::signer::ConnectionSigner;
 use super::snapshot::SnapshotStore;
@@ -68,6 +69,8 @@ pub struct ConnectResponse {
     pub status: ConnectStatus,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub connection: Option<ConnectionDescriptor>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub relay_token: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
@@ -99,6 +102,7 @@ impl ConnectResponse {
         url: String,
         cookies: String,
         user_agent: String,
+        relay_token: String,
     ) -> Self {
         Self {
             version: 1,
@@ -110,6 +114,7 @@ impl ConnectResponse {
                 cookies,
                 user_agent,
             }),
+            relay_token: Some(relay_token),
         }
     }
 
@@ -120,6 +125,7 @@ impl ConnectResponse {
             room_id: None,
             status: ConnectStatus::Offline,
             connection: None,
+            relay_token: None,
         }
     }
 }
@@ -160,6 +166,7 @@ pub struct ConnectService {
     pub(crate) rate_limiter: RateLimiter,
     pub(crate) metrics: Arc<Metrics>,
     pub(crate) relay_limits: Arc<crate::limiter::RelayLimits>,
+    relay_tokens: RelayTokenIssuer,
     request_ids: AtomicU64,
 }
 
@@ -197,8 +204,10 @@ impl ConnectService {
             config.max_relays_per_customer,
             metrics.clone(),
         );
+        let relay_tokens = RelayTokenIssuer::new(&config.api_keys);
         Arc::new(Self {
             relay_limits,
+            relay_tokens,
             cache: RoomCache::new(
                 config.room_cache_ttl,
                 config.offline_cache_ttl,
@@ -243,6 +252,10 @@ impl ConnectService {
         authorization: Option<&axum::http::HeaderValue>,
     ) -> Result<String, ApiError> {
         self.api_keys.authenticate(authorization)
+    }
+
+    pub(crate) fn verify_relay_token(&self, token: &str, unique_id: &str) -> Option<String> {
+        self.relay_tokens.verify(token, unique_id)
     }
 
     pub async fn check_rate_limit(
@@ -390,6 +403,7 @@ impl ConnectService {
                     descriptor.url,
                     descriptor.cookies,
                     descriptor.user_agent,
+                    self.relay_tokens.issue(customer_id, &unique_id),
                 ))
             }
         }

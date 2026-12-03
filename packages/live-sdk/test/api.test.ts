@@ -24,12 +24,14 @@ test('only the canonical uniqueId is sent to the broker', async () => {
           cookies: 'ttwid=test',
           userAgent: 'fixture-agent',
         },
+        relayToken: 'rt1.fixture.signature',
       }), { status: 200 });
     },
   });
 
   const response = await api.connect('@creator');
   assert.equal(response.uniqueId, 'creator');
+  assert.equal(response.relayToken, 'rt1.fixture.signature');
   assert.equal(request?.method, 'POST');
   assert.deepEqual(JSON.parse(String(request?.body)), { uniqueId: 'creator' });
   assert.equal((request?.headers as Record<string, string>).authorization, 'Bearer secret-key');
