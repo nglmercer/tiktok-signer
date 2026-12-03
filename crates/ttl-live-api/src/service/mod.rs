@@ -3,13 +3,15 @@
 mod connect;
 pub mod resolver;
 pub mod signer;
+mod snapshot;
 
 pub use connect::{
     normalize_unique_id, ConnectResponse, ConnectService, ConnectStatus, ConnectionDescriptor,
     RoomResolution,
 };
-pub use resolver::{DiscoveryResolver, ResolveFailure, RoomResolver};
+pub use resolver::{DiscoveryResolver, ResolveFailure, RoomResolver, SnapshotProvider};
 pub use signer::{BackendSigner, ConnectionSigner, SignFailure, SignedConnection};
+pub use snapshot::SnapshotResponse;
 
 use std::future::Future;
 use std::pin::Pin;

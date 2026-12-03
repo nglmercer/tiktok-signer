@@ -64,3 +64,31 @@ test('identifier validation rejects URLs and accepts the two handle spellings', 
   assert.throws(() => normalizeUniqueId('https://tiktok.com/@creator'));
   assert.throws(() => normalizeUniqueId('@creator/other'));
 });
+
+test('snapshot parses initial room state and gift table', async () => {
+  const api = new ConnectApi({
+    apiUrl: 'https://broker.example.test/',
+    fetchImpl: async (url) => {
+      assert.equal(String(url), 'https://broker.example.test/v1/snapshot');
+      return new Response(JSON.stringify({
+        version: 1,
+        uniqueId: 'creator',
+        roomId: '7300',
+        status: 'live',
+        roomInfo: {
+          roomId: '7300', title: 'Live', status: 2, createTime: 1, viewerCount: 2,
+          totalViewers: 3, likeCount: 4, commentCount: 5, shareCount: 6, followCount: 7,
+          coverUrl: '', shareUrl: '', owner: {
+            id: '1', uniqueId: 'creator', nickname: 'Creator', secUid: '', avatarUrl: '',
+            followerCount: 8, followingCount: 9,
+          },
+        },
+        gifts: [{ id: 42, name: 'Rose', describe: 'sent Rose', diamondCount: 1, combo: true, giftType: 1, iconUrl: '' }],
+      }), { status: 200 });
+    },
+  });
+
+  const response = await api.snapshot('@creator');
+  assert.equal(response.roomInfo?.title, 'Live');
+  assert.equal(response.gifts?.[0]?.diamondCount, 1);
+});

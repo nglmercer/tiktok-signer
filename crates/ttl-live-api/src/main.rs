@@ -5,7 +5,7 @@ use anyhow::{Context, Result};
 use tracing::info;
 use ttl_live_api::cli::{CliArgs, CliExit, HELP};
 use ttl_live_api::identity::bootstrap_guest_identity;
-use ttl_live_api::service::{BackendSigner, DiscoveryResolver, RoomResolver};
+use ttl_live_api::service::{BackendSigner, DiscoveryResolver, RoomResolver, SnapshotProvider};
 use ttl_live_api::{router, AppConfig, ConnectService};
 use ttl_live_discovery::{DiscoveryClient, UrlSigner};
 use ttl_sign_core::{CookieJar, DevicePreset, LocationPreset, Preset, ScreenPreset};
@@ -50,7 +50,7 @@ async fn main() -> Result<()> {
         ScreenPreset::FHD,
     );
     let metrics = Arc::new(ttl_live_api::metrics::Metrics::default());
-    let session = match load_session() {
+    let session = match load_session().context("could not load TikTok session")? {
         Some(session) => session,
         None => {
             let identity = bootstrap_guest_identity(
@@ -88,7 +88,9 @@ async fn main() -> Result<()> {
     let discovery = DiscoveryClient::with_timeout(&preset, config.request_timeout)
         .context("could not build the TikTok discovery client")?
         .with_session(session_header.clone());
-    let resolver = Arc::new(DiscoveryResolver::new(discovery));
+    let discovery_resolver = Arc::new(DiscoveryResolver::new(discovery));
+    let resolver: Arc<dyn RoomResolver> = discovery_resolver.clone();
+    let snapshot_provider: Option<Arc<dyn SnapshotProvider>> = Some(discovery_resolver);
     let event_proxy = std::env::var("TTL_EVENT_PROXY")
         .ok()
         .filter(|proxy| !proxy.is_empty());
@@ -112,6 +114,7 @@ async fn main() -> Result<()> {
         config.clone(),
         metrics,
         event_resolver,
+        snapshot_provider,
     );
 
     info!(bind = %config.bind, bundle = %bundle_path.display(), "ttl-live-api ready");
@@ -123,17 +126,32 @@ async fn main() -> Result<()> {
         .context("HTTP server stopped unexpectedly")
 }
 
-fn load_session() -> Option<CookieJar> {
+fn load_session() -> Result<Option<CookieJar>> {
     if let Some(raw) = std::env::var_os("TTL_SESSION_COOKIE") {
         let jar = CookieJar::parse(&raw.to_string_lossy());
-        if !jar.is_empty() {
-            return Some(jar);
+        return validate_session(jar, "TTL_SESSION_COOKIE").map(Some);
+    }
+    if let Some(path) = session_path() {
+        match std::fs::read_to_string(&path) {
+            Ok(raw) => {
+                let jar = CookieJar::parse(raw.trim());
+                return validate_session(jar, &path.display().to_string()).map(Some);
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.into()),
         }
     }
-    session_path()
-        .and_then(|path| std::fs::read_to_string(path).ok())
-        .map(|raw| CookieJar::parse(raw.trim()))
-        .filter(|jar| !jar.is_empty())
+    Ok(None)
+}
+
+fn validate_session(jar: CookieJar, source: &str) -> Result<CookieJar> {
+    if jar.is_empty() {
+        anyhow::bail!("{source} does not contain any valid name=value cookies");
+    }
+    if jar.iter().any(|(_, value)| value.is_empty()) {
+        anyhow::bail!("{source} contains a cookie with an empty value");
+    }
+    Ok(jar)
 }
 
 fn session_path() -> Option<PathBuf> {

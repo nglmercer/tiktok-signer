@@ -213,7 +213,8 @@ pub fn webcast_refusal(raw: &str) -> Option<WebcastRefusal> {
 }
 
 /// The broadcaster of a room.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct RoomOwner {
     pub id: String,
     /// `@handle`, reported by TikTok as `display_id`.
@@ -230,7 +231,8 @@ pub struct RoomOwner {
 /// This is the equivalent of `tiktok-live-connector`'s `roomInfo`, and it is the state a
 /// listener cannot reconstruct from the event stream: the stream reports *changes*, while
 /// this reports the room as it already is at connect time.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct RoomInfo {
     pub room_id: String,
     pub title: String,
@@ -320,7 +322,8 @@ impl RoomInfo {
 }
 
 /// One gift available in a room, from [`gift_list_url`].
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Gift {
     pub id: u64,
     pub name: String,

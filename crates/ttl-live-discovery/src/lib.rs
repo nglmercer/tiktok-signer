@@ -261,6 +261,28 @@ pub fn interpret_room_lookup(
     let value: serde_json::Value = serde_json::from_str(body).map_err(|_| {
         DiscoveryError::Decode(format!("unexpected lookup response for @{unique_id}"))
     })?;
+    if let Some(status_code) = value.get("status_code").and_then(|code| code.as_i64()) {
+        if status_code != 0 {
+            let detail = value
+                .get("status_msg")
+                .and_then(|message| message.as_str())
+                .or_else(|| {
+                    value
+                        .get("data")
+                        .and_then(|data| data.get("message"))
+                        .and_then(|message| message.as_str())
+                })
+                .unwrap_or("request refused");
+            if status_code == 10202 {
+                return Err(DiscoveryError::UserNotFound(
+                    unique_id.trim_start_matches('@').to_string(),
+                ));
+            }
+            return Err(DiscoveryError::Refused(format!(
+                "status_code={status_code}: {detail}"
+            )));
+        }
+    }
     // Valid JSON without a user means the handle does not resolve. This check runs
     // before field parsing so only genuinely absent users — never a schema change,
     // which fails the parse above — take the not-found path.
@@ -431,6 +453,26 @@ mod tests {
             interpret_room_lookup("fixture", 200, ""),
             Err(DiscoveryError::Decode(_))
         ));
+    }
+
+    #[test]
+    fn lookup_status_codes_are_not_misread_as_missing_users() {
+        assert!(matches!(
+            interpret_room_lookup(
+                "fixture",
+                200,
+                r#"{"status_code":2483,"status_msg":"Please login your account first","data":{}}"#,
+            ),
+            Err(DiscoveryError::Refused(message)) if message.contains("status_code=2483")
+        ));
+        assert_eq!(
+            interpret_room_lookup(
+                "fixture",
+                200,
+                r#"{"status_code":10202,"status_msg":"user not found","data":{}}"#,
+            ),
+            Err(DiscoveryError::UserNotFound("fixture".into()))
+        );
     }
 
     /// Valid JSON without a user is the unknown-handle signal — distinct from Decode so a

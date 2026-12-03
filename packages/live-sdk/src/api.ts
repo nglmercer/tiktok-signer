@@ -18,6 +18,51 @@ export interface ConnectResponse {
   connection?: ConnectionDescriptor;
 }
 
+export interface RoomOwner {
+  id: string;
+  uniqueId: string;
+  nickname: string;
+  secUid: string;
+  avatarUrl: string;
+  followerCount: number;
+  followingCount: number;
+}
+
+export interface RoomInfo {
+  roomId: string;
+  title: string;
+  status: number;
+  createTime: number;
+  viewerCount: number;
+  totalViewers: number;
+  likeCount: number;
+  commentCount: number;
+  shareCount: number;
+  followCount: number;
+  coverUrl: string;
+  shareUrl: string;
+  owner: RoomOwner;
+}
+
+export interface GiftInfo {
+  id: number;
+  name: string;
+  describe: string;
+  diamondCount: number;
+  combo: boolean;
+  giftType: number;
+  iconUrl: string;
+}
+
+export interface SnapshotResponse {
+  version: 1;
+  uniqueId: string;
+  roomId?: string;
+  status: ConnectionStatus;
+  roomInfo?: RoomInfo;
+  gifts?: GiftInfo[];
+}
+
 export type FetchLike = typeof fetch;
 
 export interface ConnectApiOptions {
@@ -81,6 +126,42 @@ export class ConnectApi {
     if (!response.ok) throw parseApiError(response.status, requestId, body);
     return parseConnectResponse(body, uniqueId);
   }
+
+  async snapshot(uniqueId: string, signal?: AbortSignal): Promise<SnapshotResponse> {
+    uniqueId = normalizeUniqueId(uniqueId);
+    const url = new URL('/v1/snapshot', this.apiUrl).toString();
+    const headers: Record<string, string> = {
+      accept: 'application/json',
+      'content-type': 'application/json',
+    };
+    if (this.apiKey) headers.authorization = `Bearer ${this.apiKey}`;
+
+    let response: Response;
+    try {
+      response = await this.#fetch(url, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ uniqueId }),
+        signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(this.timeoutMs)]) : AbortSignal.timeout(this.timeoutMs),
+      });
+    } catch (error) {
+      const detail = error instanceof Error ? `: ${error.message}` : '';
+      throw new LiveApiError('DISCOVERY_FAILED', `snapshot broker request failed${detail}`, {
+        retryable: true,
+      });
+    }
+
+    const requestId = response.headers.get('x-request-id') ?? undefined;
+    const raw = await readBody(response, 24 * 1024 * 1024);
+    let body: unknown;
+    try {
+      body = raw ? JSON.parse(raw) : undefined;
+    } catch {
+      throw new ProtocolError(`snapshot broker returned invalid JSON (HTTP ${response.status})`);
+    }
+    if (!response.ok) throw parseApiError(response.status, requestId, body);
+    return parseSnapshotResponse(body, uniqueId);
+  }
 }
 
 function normalizeApiUrl(value: string): string {
@@ -100,9 +181,9 @@ function boundedTimeout(value: number): number {
   return Math.min(Math.floor(value), 2_147_483_647);
 }
 
-async function readBody(response: Response): Promise<string> {
+async function readBody(response: Response, limit = 1024 * 1024): Promise<string> {
   try {
-    return await readResponseText(response, 1024 * 1024);
+    return await readResponseText(response, limit);
   } catch {
     throw new ProtocolError(`connection broker response body could not be read (HTTP ${response.status})`);
   }
@@ -153,6 +234,50 @@ function parseConnectResponse(value: unknown, requestedUniqueId: string): Connec
       cookies: connection.cookies,
       userAgent: connection.userAgent,
     },
+  };
+}
+
+function parseSnapshotResponse(value: unknown, requestedUniqueId: string): SnapshotResponse {
+  if (!isRecord(value)) throw new ProtocolError('snapshot broker response is not an object');
+  if (value.version !== 1 || typeof value.uniqueId !== 'string' || value.uniqueId !== requestedUniqueId) {
+    throw new ProtocolError('snapshot broker returned mismatched metadata');
+  }
+  if (value.status !== 'live' && value.status !== 'offline') {
+    throw new ProtocolError('snapshot broker returned an unknown status');
+  }
+  const base: SnapshotResponse = {
+    version: 1,
+    uniqueId: value.uniqueId,
+    ...(isDigits(value.roomId) ? { roomId: value.roomId } : {}),
+    status: value.status,
+  };
+  if (value.status === 'offline') return base;
+  if (!isRecord(value.roomInfo) || !Array.isArray(value.gifts)) {
+    throw new ProtocolError('live snapshot response is missing room information or gifts');
+  }
+  const info = value.roomInfo;
+  if (!isDigits(info.roomId) || typeof info.status !== 'number' || !isRecord(info.owner)) {
+    throw new ProtocolError('live snapshot room information is invalid');
+  }
+  const gifts = value.gifts.map((gift) => {
+    if (!isRecord(gift) || typeof gift.id !== 'number' || typeof gift.name !== 'string'
+        || typeof gift.diamondCount !== 'number') {
+      throw new ProtocolError('live snapshot gift table is invalid');
+    }
+    return {
+      id: gift.id,
+      name: gift.name,
+      describe: typeof gift.describe === 'string' ? gift.describe : '',
+      diamondCount: gift.diamondCount,
+      combo: gift.combo === true,
+      giftType: typeof gift.giftType === 'number' ? gift.giftType : 0,
+      iconUrl: typeof gift.iconUrl === 'string' ? gift.iconUrl : '',
+    };
+  });
+  return {
+    ...base,
+    roomInfo: info as unknown as RoomInfo,
+    gifts,
   };
 }
 

@@ -94,9 +94,10 @@ Default tests are offline and deterministic. Run the offline server with:
 cargo run -p ttl-sign-server --bin ttl-sign-replay-server --features replay
 ```
 
-The Rust live server is explicit and still needs the signing bundle plus an account session. The
-Node package has a separate anonymous path: it bootstraps TikTok's guest `ttwid` cookie in memory
-before opening the same direct socket.
+The Rust live API is explicit and needs the signing bundle. It can use an operator-supplied account
+session, but it also bootstraps TikTok's guest `ttwid` identity in memory when no session is
+configured. The older headless sign server remains account-session oriented; the Node package has
+its own anonymous guest path before opening the same direct socket.
 
 ```sh
 curl -s -o /tmp/webmssdk.js \
@@ -104,6 +105,12 @@ curl -s -o /tmp/webmssdk.js \
 
 cargo run -p ttl-sign-server --bin ttl-sign-headless-server --features headless
 ```
+
+When TikTok rotates the bundle, validate and pin a replacement with
+`node scripts/update-webmssdk.mjs --version <version> --write`. The script checks the SHA-256,
+size, compressed VM payload, and required `frontierSign`/`registerWsSigner` entry points before
+updating the runtime pin; use `--expected-sha256` when a digest has already been independently
+verified.
 
 Signing runs in-process, in a QuickJS engine held warm: the same sandbox source, no `node` on the
 host and no process per signature. The Node subprocess signer was removed on 2026-08-19; what used
@@ -137,8 +144,8 @@ bundle. The bundle runs in QuickJS compiled to WebAssembly (`quickjs-emscripten`
 frontend, byte for byte, with no native addon to build and none of Node's globals in reach of the
 bundle.
 
-The sign server remains the right boundary for callers that are not Node, or that want the Rust
-transport and event decoding.
+`ttl-live-api` remains the right boundary for callers that are not Node, or that want the Rust
+transport, snapshot and event decoding.
 
 End-to-end check, no browser:
 

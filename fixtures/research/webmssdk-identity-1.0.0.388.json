@@ -1,0 +1,26 @@
+{
+  "identity_version": 1,
+  "generated_by": "scripts/update-webmssdk.mjs",
+  "generated_at": "2026-12-03T01:17:54.967Z",
+  "bundle": {
+    "endpoint": "https://sf16-website-login.neutral.ttwstatic.com/obj/tiktok_web_login_static/webmssdk/1.0.0.388/webmssdk.js",
+    "sha256": "dee22566273d398e074df6db40f39cfd827f6b8efd6fc382de03c44c501299ac",
+    "bytes": 235357
+  },
+  "vm": {
+    "compressed_bytecode_bytes": 48610,
+    "bytecode_bytes": 94030,
+    "bytecode_sha256": "bc791ca2d4704d407ed36269b9bb758f807377915f90d34d007216de6620e8ff",
+    "exported_entry_points": {
+      "frontierSign": {
+        "offset": 69021,
+        "frame_size": 25
+      },
+      "registerWsSigner": {
+        "offset": 69906,
+        "frame_size": 31
+      }
+    }
+  },
+  "note": "Minimal validated bundle identity. The deep opcode/profile corpus remains a separate research artifact and must be regenerated for behavioral analysis."
+}
