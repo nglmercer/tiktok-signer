@@ -175,7 +175,10 @@ async function snapshot(request: Request, env: Env): Promise<Response> {
   if (!uniqueId) {
     return errorResponse(400, 'INVALID_UNIQUE_ID', 'uniqueId must be a valid TikTok username', false);
   }
-  return json(await snapshotTicket(uniqueId, env, auth.anonymous));
+  incrementCounter('snapshot_requests_total');
+  const ticket = await snapshotTicket(uniqueId, env, auth.anonymous);
+  incrementCounter(ticket.status === 'live' ? 'snapshot_success_total' : 'snapshot_offline_total');
+  return json(ticket);
 }
 
 async function withGuestSessionRetry<T>(
@@ -191,6 +194,7 @@ async function withGuestSessionRetry<T>(
     return await operation(first);
   } catch (error) {
     if (configured || !(error instanceof PublicError) || error.code !== 'SESSION_EXPIRED') throw error;
+    incrementCounter('session_expired_total');
     invalidateGuestIdentity(first);
     const second = await sessionIdentity(env);
     assertAnonymousIdentity(second, anonymous, operationName);
@@ -211,8 +215,7 @@ function assertAnonymousIdentity(identity: SessionIdentity, anonymous: boolean, 
 
 function invalidateGuestIdentity(identity: SessionIdentity): void {
   guestIdentities.delete('guest');
-  signers.delete(`${USER_AGENT}
-${identity.cookie}`);
+  signers.delete(`${USER_AGENT}\n${identity.cookie}`);
   roomCache.clear();
   giftCache.clear();
 }
