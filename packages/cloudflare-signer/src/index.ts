@@ -60,6 +60,7 @@ const ROOM_STATUS_LIVE = 2;
 const FALLBACK_DEVICE_ID = '7300000000000000001';
 const MAX_UNIQUE_ID_LENGTH = 24;
 const MAX_RELAY_BUFFERED_BYTES = 32 * 1024 * 1024;
+const MAX_JSON_BODY_BYTES = 16 * 1024;
 
 interface AsyncCacheEntry<T> {
   started: number;
@@ -140,16 +141,44 @@ async function route(request: Request, env: Env): Promise<Response> {
     }
 }
 
+async function readJsonBody(request: Request): Promise<unknown> {
+  const declared = Number(request.headers.get('content-length') ?? '0');
+  if (declared > MAX_JSON_BODY_BYTES) {
+    throw new PublicError(413, 'PAYLOAD_TOO_LARGE', 'JSON body exceeds the 16 KiB limit', false);
+  }
+  const reader = request.body?.getReader();
+  if (!reader) {
+    throw new PublicError(400, 'INVALID_UNIQUE_ID', 'uniqueId must be a valid TikTok username', false);
+  }
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > MAX_JSON_BODY_BYTES) {
+      throw new PublicError(413, 'PAYLOAD_TOO_LARGE', 'JSON body exceeds the 16 KiB limit', false);
+    }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  try {
+    return JSON.parse(new TextDecoder().decode(bytes));
+  } catch {
+    throw new PublicError(400, 'INVALID_UNIQUE_ID', 'uniqueId must be a valid TikTok username', false);
+  }
+}
+
 async function connect(request: Request, env: Env): Promise<Response> {
   const auth = authenticate(request, env);
   if (!auth.ok) return auth.response;
 
-  let input: unknown;
-  try {
-    input = await request.json();
-  } catch {
-    return errorResponse(400, 'INVALID_UNIQUE_ID', 'uniqueId must be a valid TikTok username', false);
-  }
+  const input = await readJsonBody(request);
   const uniqueId = normalizeUniqueId(isRecord(input) ? input.uniqueId : undefined);
   if (!uniqueId) {
     return errorResponse(400, 'INVALID_UNIQUE_ID', 'uniqueId must be a valid TikTok username', false);
@@ -165,12 +194,7 @@ async function snapshot(request: Request, env: Env): Promise<Response> {
   const auth = authenticate(request, env);
   if (!auth.ok) return auth.response;
 
-  let input: unknown;
-  try {
-    input = await request.json();
-  } catch {
-    return errorResponse(400, 'INVALID_UNIQUE_ID', 'uniqueId must be a valid TikTok username', false);
-  }
+  const input = await readJsonBody(request);
   const uniqueId = normalizeUniqueId(isRecord(input) ? input.uniqueId : undefined);
   if (!uniqueId) {
     return errorResponse(400, 'INVALID_UNIQUE_ID', 'uniqueId must be a valid TikTok username', false);
