@@ -1,7 +1,8 @@
 # Direct LIVE connection API
 
-`ttl-live-api` is a short-lived connection-ticket broker. Its only public operation is
-`POST /v1/connect` with `{ "uniqueId": "@creator" }`.
+`ttl-live-api` is a short-lived connection-ticket broker. Its public JSON operations are
+`POST /v1/connect` and `POST /v1/snapshot` with `{ "uniqueId": "@creator" }`; browsers may use
+the same handle through the WebSocket relay at `GET /v1/live`.
 
 The broker normalizes the handle, resolves the current room with `ttl-live-discovery`, caches the
 result briefly, coalesces simultaneous lookups for the same creator, and asks the warm embedded
@@ -48,8 +49,34 @@ curl.exe -X POST http://127.0.0.1:8080/v1/connect `
 
 `/healthz`, `/readyz`, and `/metrics` are available for service operation. `readyz` reflects
 successful startup, not ongoing signer health — runtime degradation surfaces per request as
-`SIGNER_UNAVAILABLE`/`SIGN_FAILED`. Signed URLs, cookies,
-signatures, and API keys are not written to structured logs.
+`SIGNER_UNAVAILABLE`/`SIGN_FAILED`. Metrics include request/error counters, discovery/sign latency,
+rate-limit rejections, guest bootstrap failures, signer queue health, and typed
+`session_expired_total`/`challenge_required_total` counters. The Worker's `/metrics` endpoint is
+isolate-local rather than fleet-wide. Signed URLs, cookies, signatures, and API keys are not
+written to structured logs.
+
+
+## Snapshot
+
+`POST /v1/snapshot` returns the initial state needed to render a room before live events arrive:
+live/offline status, `roomInfo`, and the room's `gifts` table when the creator is live. The gift
+table can be several megabytes, so the broker caches it for ten minutes per room (capacity eight)
+and coalesces concurrent fills. Treat it as eventually consistent reference data, not as an event
+stream.
+
+## Session and verification failures
+
+TikTok authentication state is surfaced without exposing cookies or signed URLs. The only numeric
+login codes currently classified are ones observed in this repository (`2483` and `20003`); they
+produce `SESSION_EXPIRED`, meaning the configured session is missing, expired, or insufficient for
+the requested endpoint. Explicit captcha/verification text produces `CHALLENGE_REQUIRED`; the
+service does not solve challenges automatically. Unknown numeric codes remain `TIKTOK_REFUSED`
+rather than being guessed. Do not reconnect with an expired signed descriptor: obtain a fresh
+`/v1/connect` ticket after replacing the session or completing verification outside the service.
+
+Authenticated sessions are never refreshed automatically. In the Cloudflare Worker, an anonymous
+guest bootstrap is retried once after a session-style refusal; authenticated `TTL_SESSION_COOKIE`
+deployments fail closed and must be updated by the operator.
 
 ## SDK
 

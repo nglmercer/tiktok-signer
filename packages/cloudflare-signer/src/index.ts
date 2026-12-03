@@ -73,6 +73,21 @@ const guestIdentities = new Map<string, AsyncCacheEntry<SessionIdentity>>();
 const signers = new Map<string, AsyncCacheEntry<CloudflareSigner>>();
 const roomCache = new Map<string, { expires: number; room: RoomLookup }>();
 const giftCache = new Map<string, { expires: number; gifts: unknown[] }>();
+const counters = new Map<string, number>();
+let activeRelayConnections = 0;
+
+function incrementCounter(name: string, amount = 1): void {
+  counters.set(name, (counters.get(name) ?? 0) + amount);
+}
+
+function renderMetrics(): string {
+  const lines = ['# ttl_cloudflare_worker_metrics isolate-local'];
+  for (const [name, value] of [...counters.entries()].sort(([left], [right]) => left.localeCompare(right))) {
+    lines.push(`# TYPE ${name} counter`, `${name} ${value}`);
+  }
+  lines.push('# TYPE active_relay_connections gauge', `active_relay_connections ${activeRelayConnections}`);
+  return `${lines.join('\n')}\n`;
+}
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
@@ -103,7 +118,7 @@ async function route(request: Request, env: Env): Promise<Response> {
         return cors(json({ status: 'ok', mode: 'serverless-lazy' }));
       }
       if (url.pathname === '/metrics') {
-        return cors(new Response('# ttl_cloudflare_worker_metrics 1\n', {
+        return cors(new Response(renderMetrics(), {
           headers: { 'content-type': 'text/plain; version=0.0.4; charset=utf-8' },
         }));
       }
@@ -140,7 +155,10 @@ async function connect(request: Request, env: Env): Promise<Response> {
     return errorResponse(400, 'INVALID_UNIQUE_ID', 'uniqueId must be a valid TikTok username', false);
   }
 
-  return json(await connectTicket(uniqueId, env, auth.anonymous));
+  incrementCounter('connect_requests_total');
+  const ticket = await connectTicket(uniqueId, env, auth.anonymous);
+  incrementCounter(ticket.status === 'live' ? 'connect_success_total' : 'connect_offline_total');
+  return json(ticket);
 }
 
 async function snapshot(request: Request, env: Env): Promise<Response> {
@@ -278,8 +296,12 @@ async function live(request: Request, env: Env): Promise<Response> {
   );
   if (!auth.ok) return auth.response;
 
+  incrementCounter('live_requests_total');
   const ticket = await connectTicket(uniqueId, env, auth.anonymous);
-  if (ticket.status === 'offline') return json(ticket);
+  if (ticket.status === 'offline') {
+    incrementCounter('live_offline_total');
+    return json(ticket);
+  }
   if (!ticket.connection || !ticket.roomId) {
     throw new PublicError(500, 'INTERNAL_ERROR', 'live ticket is missing its descriptor', false);
   }
@@ -292,6 +314,8 @@ async function live(request: Request, env: Env): Promise<Response> {
   const browser = pair[1];
   browser.accept({ allowHalfOpen: true });
   browser.binaryType = 'arraybuffer';
+  activeRelayConnections += 1;
+  incrementCounter('live_upgrade_success_total');
   pipeRelay(browser, tiktok);
   return new Response(null, { status: 101, webSocket: pair[0] });
 }
@@ -338,6 +362,8 @@ function pipeRelay(browser: WebSocket, tiktok: WebSocket): void {
   const closeBoth = (code: number, reason: string) => {
     if (closing) return;
     closing = true;
+    activeRelayConnections = Math.max(0, activeRelayConnections - 1);
+    incrementCounter('relay_connections_closed_total');
     for (const socket of [browser, tiktok]) {
       try { socket.close(code, reason); } catch { /* Already closed. */ }
     }
@@ -346,8 +372,13 @@ function pipeRelay(browser: WebSocket, tiktok: WebSocket): void {
     if (closing) return;
     try {
       target.send(event.data);
-      if (target.bufferedAmount > MAX_RELAY_BUFFERED_BYTES) closeBoth(1009, 'relay backpressure');
+      incrementCounter('relay_frames_total');
+      if (target.bufferedAmount > MAX_RELAY_BUFFERED_BYTES) {
+        incrementCounter('relay_backpressure_closures_total');
+        closeBoth(1009, 'relay backpressure');
+      }
     } catch {
+      incrementCounter('relay_errors_total');
       closeBoth(1011, 'relay send failed');
     }
   };
@@ -476,11 +507,19 @@ async function sessionIdentity(env: Env): Promise<SessionIdentity> {
     guestIdentities,
     'guest',
     PENDING_BOOTSTRAP_MS,
-    () => bootstrapGuestIdentity(),
+    async () => {
+      try {
+        return await bootstrapGuestIdentity();
+      } catch (error) {
+        incrementCounter('guest_bootstrap_failures_total');
+        throw error;
+      }
+    },
   );
 }
 
 async function bootstrapGuestIdentity(): Promise<SessionIdentity> {
+  incrementCounter('guest_bootstrap_total');
   const response = await fetch(GUEST_BOOTSTRAP_URL, {
     headers: {
       'user-agent': USER_AGENT,
@@ -767,7 +806,13 @@ function classifyRefusal(detail: string): PublicError {
 }
 
 function errorForException(error: unknown): Response {
-  if (error instanceof PublicError) return errorResponse(error.status, error.code, error.message, error.retryable);
+  if (error instanceof PublicError) {
+    incrementCounter('request_errors_total');
+    if (error.code === 'SESSION_EXPIRED') incrementCounter('session_expired_total');
+    if (error.code === 'CHALLENGE_REQUIRED') incrementCounter('challenge_required_total');
+    if (error.code === 'TIKTOK_REFUSED') incrementCounter('tiktok_refusals_total');
+    return errorResponse(error.status, error.code, error.message, error.retryable);
+  }
   const message = error instanceof Error ? error.message : String(error);
   if (message.includes('signing failed') || message.includes('signing bundle')) {
     return errorResponse(502, 'SIGN_FAILED', message, true);
