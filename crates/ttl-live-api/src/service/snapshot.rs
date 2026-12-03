@@ -113,6 +113,9 @@ impl ConnectService {
         .await
         {
             Ok(Ok(info)) => info,
+            Ok(Err(error)) if room_finished(&error) => {
+                return Ok(SnapshotResponse::offline(unique_id, Some(room_id)));
+            }
             Ok(Err(error)) => return Err(snapshot_failure(error).into()),
             Err(_) => return Err(ResolveFailure::Timeout.into()),
         };
@@ -212,6 +215,13 @@ impl SnapshotStore {
             },
         );
     }
+}
+
+fn room_finished(error: &DiscoveryError) -> bool {
+    matches!(
+        error,
+        DiscoveryError::Refused(message) if message.to_ascii_lowercase().contains("room has finished")
+    )
 }
 
 fn snapshot_failure(error: DiscoveryError) -> ResolveFailure {

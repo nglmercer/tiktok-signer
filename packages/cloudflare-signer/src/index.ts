@@ -250,7 +250,15 @@ async function snapshotTicket(uniqueId: string, env: Env, anonymous: boolean): P
   if (!room.isLive) {
     return { version: 1, uniqueId, status: 'offline' };
   }
-  const roomInfo = await fetchRoomInfo(room.roomId, identity.cookie);
+  let roomInfo: unknown;
+  try {
+    roomInfo = await fetchRoomInfo(room.roomId, identity.cookie);
+  } catch (error) {
+    if (error instanceof RoomFinishedError) {
+      return { version: 1, uniqueId, roomId: room.roomId, status: 'offline' };
+    }
+    throw error;
+  }
   if (numberValue((roomInfo as Record<string, unknown>).status) !== ROOM_STATUS_LIVE) {
     return { version: 1, uniqueId, roomId: room.roomId, status: 'offline' };
   }
@@ -665,6 +673,7 @@ async function fetchWebcastJson(path: string, roomId: string, cookie: string): P
   if (body.status_code !== 0) {
     const statusCode = numberValue(body.status_code) ?? 'unknown';
     const message = stringValue(body.status_msg) ?? stringValue((body.data as Record<string, unknown>)?.message) ?? 'request refused';
+    if (message.toLowerCase().includes('room has finished')) throw new RoomFinishedError();
     throw classifyRefusal(`status_code=${statusCode}: ${message}`);
   }
   return body;
@@ -852,6 +861,8 @@ function errorForException(error: unknown): Response {
   }
   return errorResponse(500, 'INTERNAL_ERROR', 'internal server error', false);
 }
+
+class RoomFinishedError extends Error {}
 
 class PublicError extends Error {
   constructor(
