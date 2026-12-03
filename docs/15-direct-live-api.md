@@ -22,7 +22,7 @@ cargo run -p ttl-live-api -- --help
 
 The env equivalents are `SIGNING_BUNDLE` (or `TTL_BUNDLE`), `HTTP_BIND` (or `TTL_BIND`),
 and `API_KEYS`. The broker binds `127.0.0.1:8080` unless told otherwise; binding a
-non-loopback address without `API_KEYS` prints a startup warning, since anyone who can reach
+non-loopback address without `API_KEYS` is rejected, since anyone who can reach
 the port could mint tickets.
 An existing session can be supplied with
 `TTL_SESSION_COOKIE` or `TTL_SESSION_FILE`; otherwise the service bootstraps one anonymous web
@@ -82,5 +82,10 @@ Cookie/User-Agent headers TikTok demands (a direct browser socket dies with an i
 1006), so `/v1/live` dials TikTok with the ticket headers and pipes raw frames both ways —
 the page still owns the protocol (enter-room, heartbeats, ACKs, decode). Offline creators
 answer the relay with the same JSON contract as `/v1/connect`, so no socket is opened for
-them. The broker stamps permissive CORS headers so the page can reach it cross-origin; it
+them. Set TTL_ALLOWED_ORIGINS=http://localhost:3000 before starting the broker to permit the check page. Browser requests from other origins are rejected by default; it
 binds loopback by default and should not be exposed publicly with those headers.
+
+The same page can use the Cloudflare Worker implementation of `/v1/connect` and `/v1/live`
+by passing the Worker URL in the page query string, for example
+`?uniqueId=@creator&apiUrl=https%3A%2F%2Fworker.example.workers.dev`. The rest of this
+document describes the Rust broker contract shared by both implementations.

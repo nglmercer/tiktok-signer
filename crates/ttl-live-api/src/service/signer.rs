@@ -6,11 +6,17 @@ use ttl_sign_core::{
 
 use super::ServiceFuture;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct SignedConnection {
     pub url: String,
     pub cookies: String,
     pub user_agent: String,
+}
+
+impl std::fmt::Debug for SignedConnection {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SignedConnection").finish_non_exhaustive()
+    }
 }
 
 #[derive(Debug, Clone, thiserror::Error)]

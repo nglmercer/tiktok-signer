@@ -8,9 +8,9 @@ use std::fmt;
 
 /// Session cookies in insertion order.
 ///
-/// `Display` **redacts** values: call [`CookieJar::to_cookie_string`] explicitly when the
+/// `Display` and `Debug` **redact** values: call [`CookieJar::to_cookie_string`] explicitly when the
 /// raw cookie string is required.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq)]
 pub struct CookieJar {
     entries: Vec<(String, String)>,
 }
@@ -90,18 +90,11 @@ impl CookieJar {
             .join("; ")
     }
 
-    /// Log-safe version: only the first eight characters of each value.
+    /// Log-safe version: do not disclose any part of a cookie value.
     pub fn redacted(&self) -> String {
         self.entries
             .iter()
-            .map(|(k, v)| {
-                let head: String = v.chars().take(8).collect();
-                if v.chars().count() > 8 {
-                    format!("{k}={head}…")
-                } else {
-                    format!("{k}={head}")
-                }
-            })
+            .map(|(k, _)| format!("{k}=[REDACTED]"))
             .collect::<Vec<_>>()
             .join("; ")
     }
@@ -112,6 +105,14 @@ impl CookieJar {
     /// the WebSocket handshake is rejected even when the signature is valid.
     pub fn has_required_for_ws(&self) -> bool {
         self.get("msToken").is_some_and(|v| !v.is_empty())
+    }
+}
+
+impl fmt::Debug for CookieJar {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CookieJar")
+            .field("count", &self.len())
+            .finish()
     }
 }
 
@@ -162,12 +163,15 @@ mod tests {
 
     #[test]
     fn display_redacts_secrets() {
-        let jar = CookieJar::parse("sessionid=0123456789abcdef");
-        let shown = jar.to_string();
-        assert!(shown.contains("01234567"), "{shown}");
-        assert!(
-            !shown.contains("89abcdef"),
-            "value was not redacted: {shown}"
+        let jar = CookieJar::parse("sessionid=0123456789abcdef; ttwid=short");
+        for shown in [jar.to_string(), format!("{jar:?}")] {
+            assert!(!shown.contains("01234567"), "{shown}");
+            assert!(!shown.contains("89abcdef"), "{shown}");
+            assert!(!shown.contains("short"), "{shown}");
+        }
+        assert_eq!(
+            jar.to_cookie_string(),
+            "sessionid=0123456789abcdef; ttwid=short"
         );
     }
 

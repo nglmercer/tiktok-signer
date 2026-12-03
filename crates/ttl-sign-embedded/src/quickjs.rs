@@ -3,14 +3,52 @@
 //! The only engine: it passes the parity test in a few megabytes of binary and needs no JIT.
 //! See `docs/13-embedded-runtime.md`.
 
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
 use rand::Rng;
 use rquickjs::{Context, Function, Runtime};
 
 use crate::{EmbeddedError, Engine, BOOTSTRAP};
 
+// Bound the third-party JS engine independently of the async request queue.
+const HEAP_LIMIT: usize = 64 * 1024 * 1024;
+const STACK_LIMIT: usize = 512 * 1024;
+const CALL_LIMIT: Duration = Duration::from_secs(5);
+
+#[derive(Clone)]
+struct Deadline(Arc<Mutex<Instant>>);
+
+impl Deadline {
+    fn new() -> Self {
+        Self(Arc::new(Mutex::new(Instant::now() + CALL_LIMIT)))
+    }
+    fn arm(&self) {
+        if let Ok(mut deadline) = self.0.lock() {
+            *deadline = Instant::now() + CALL_LIMIT;
+        }
+    }
+    fn expired(&self) -> bool {
+        self.0
+            .lock()
+            .map_or(true, |deadline| Instant::now() >= *deadline)
+    }
+}
+
+fn bounded_runtime(deadline: &Deadline) -> Result<Runtime, rquickjs::Error> {
+    let runtime = Runtime::new()?;
+    runtime.set_memory_limit(HEAP_LIMIT);
+    runtime.set_max_stack_size(STACK_LIMIT);
+    let check = deadline.clone();
+    runtime.set_interrupt_handler(Some(Box::new(move || check.expired())));
+    Ok(runtime)
+}
+
 /// A prepared QuickJS context. Lives on the signer's thread; never crosses one.
 pub struct QuickJs {
     context: Context,
+    deadline: Deadline,
+    failed: bool,
     // The runtime owns the heap the context lives in, so it must outlive it.
     _runtime: Runtime,
 }
@@ -19,7 +57,9 @@ impl Engine for QuickJs {
     const NAME: &'static str = "QuickJS";
 
     fn start(bundle: &str, options: &str) -> Result<Self, EmbeddedError> {
-        let runtime = Runtime::new().map_err(|error| EmbeddedError::Engine(error.to_string()))?;
+        let deadline = Deadline::new();
+        let runtime =
+            bounded_runtime(&deadline).map_err(|error| EmbeddedError::Engine(error.to_string()))?;
         let context =
             Context::full(&runtime).map_err(|error| EmbeddedError::Engine(error.to_string()))?;
 
@@ -51,14 +91,29 @@ impl Engine for QuickJs {
             crate::read_error(&out).map_err(EmbeddedError::Bundle)
         })?;
 
+        if deadline.expired() {
+            return Err(EmbeddedError::Engine(
+                "JavaScript initialization exceeded its time budget".into(),
+            ));
+        }
         Ok(Self {
             context,
+            deadline,
+            failed: false,
             _runtime: runtime,
         })
     }
 
+    fn poisoned(&self) -> bool {
+        self.failed
+    }
+
     fn sign(&mut self, url: &str, product: &str) -> Result<String, String> {
-        self.context.with(|ctx| {
+        if self.failed {
+            return Err("JavaScript engine unavailable after a timeout".into());
+        }
+        self.deadline.arm();
+        let result = self.context.with(|ctx| {
             let sign: Function = ctx
                 .globals()
                 .get("ttlSignUrl")
@@ -67,7 +122,13 @@ impl Engine for QuickJs {
                 .call((url, product))
                 .map_err(|error| describe(&ctx, error))?;
             crate::read(&out)
-        })
+        });
+        if self.deadline.expired() {
+            // An interrupted script may have partially mutated the runtime. Do not reuse it.
+            self.failed = true;
+            return Err("JavaScript execution exceeded its time budget".into());
+        }
+        result
     }
 }
 
@@ -88,6 +149,29 @@ fn describe(ctx: &rquickjs::Ctx, error: rquickjs::Error) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn expired_deadline_interrupts_unbounded_script() {
+        let deadline = Deadline::new();
+        let runtime = bounded_runtime(&deadline).expect("runtime");
+        let context = Context::full(&runtime).expect("context");
+        *deadline.0.lock().unwrap() = Instant::now() + Duration::from_millis(20);
+        let start = Instant::now();
+        assert!(context
+            .with(|ctx| ctx.eval::<(), _>("while (true) {}"))
+            .is_err());
+        assert!(start.elapsed() < Duration::from_secs(2));
+    }
+
+    #[test]
+    fn oversized_js_allocation_fails_without_host_oom() {
+        let deadline = Deadline::new();
+        let runtime = bounded_runtime(&deadline).expect("runtime");
+        let context = Context::full(&runtime).expect("context");
+        assert!(context
+            .with(|ctx| ctx.eval::<(), _>("new ArrayBuffer(134217728); void 0"))
+            .is_err());
+    }
 
     /// The random source is injected from Rust and wired up by the bootstrap. If that wiring
     /// breaks, the SDK swallows the exception inside its own interpreter and quietly omits parts of

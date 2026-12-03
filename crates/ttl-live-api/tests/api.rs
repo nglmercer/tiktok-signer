@@ -68,7 +68,12 @@ async fn request(
 }
 
 fn live_service() -> Arc<ConnectService> {
+    live_service_with_origins(Vec::new())
+}
+
+fn live_service_with_origins(allowed_origins: Vec<String>) -> Arc<ConnectService> {
     let config = AppConfig {
+        allowed_origins,
         connect_requests_per_minute: 10_000,
         unique_creators_per_minute: 10_000,
         ..AppConfig::default()
@@ -161,37 +166,99 @@ async fn live_contract_accepts_only_unique_id_and_returns_descriptor() {
 }
 
 #[tokio::test]
-async fn browser_preflight_is_answered_with_allow_headers() {
-    let response = request(router(live_service()), "OPTIONS", "/v1/connect", "").await;
-    assert_eq!(response.status(), StatusCode::NO_CONTENT);
-    let headers = response.headers();
-    assert_eq!(
-        headers
-            .get("access-control-allow-origin")
-            .map(|v| v.to_str().unwrap()),
-        Some("*"),
-    );
-    assert!(headers.contains_key("access-control-allow-methods"));
-    assert!(headers.contains_key("access-control-allow-headers"));
+async fn browser_requests_are_denied_by_default_including_upgrade() {
+    for (method, uri) in [
+        ("OPTIONS", "/v1/connect"),
+        ("POST", "/v1/connect"),
+        ("GET", "/v1/live?uniqueId=creator"),
+    ] {
+        let response = router(live_service())
+            .oneshot(
+                Request::builder()
+                    .method(method)
+                    .uri(uri)
+                    .header("origin", "https://untrusted.example")
+                    .body(Body::from(r#"{"uniqueId":"creator"}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+        assert!(!response
+            .headers()
+            .contains_key("access-control-allow-origin"));
+    }
 }
 
 #[tokio::test]
-async fn connect_responses_carry_cors_headers_for_browser_clients() {
+async fn explicit_origin_allowlist_is_exact() {
+    let app = router(live_service_with_origins(vec![
+        "http://localhost:3000".into()
+    ]));
+    for method in ["OPTIONS", "POST"] {
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method(method)
+                    .uri("/v1/connect")
+                    .header("origin", "http://localhost:3000")
+                    .body(Body::from(r#"{"uniqueId":"creator"}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            response.status(),
+            if method == "OPTIONS" {
+                StatusCode::NO_CONTENT
+            } else {
+                StatusCode::OK
+            }
+        );
+        assert_eq!(
+            response
+                .headers()
+                .get("access-control-allow-origin")
+                .unwrap(),
+            "http://localhost:3000"
+        );
+        assert_eq!(response.headers().get("cache-control").unwrap(), "no-store");
+    }
+    for origin in [
+        "http://localhost:3001",
+        "http://localhost:3000.evil",
+        "null",
+    ] {
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/v1/live?uniqueId=creator")
+                    .header("origin", origin)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    }
+}
+
+#[tokio::test]
+async fn non_browser_requests_do_not_receive_wildcard_cors() {
     let response = request(
         router(live_service()),
         "POST",
         "/v1/connect",
-        r#"{"uniqueId":"@creator"}"#,
+        r#"{"uniqueId":"creator"}"#,
     )
     .await;
     assert_eq!(response.status(), StatusCode::OK);
-    assert_eq!(
-        response
-            .headers()
-            .get("access-control-allow-origin")
-            .map(|v| v.to_str().unwrap()),
-        Some("*"),
-    );
+    assert!(!response
+        .headers()
+        .contains_key("access-control-allow-origin"));
+    assert_eq!(response.headers().get("cache-control").unwrap(), "no-store");
 }
 
 #[tokio::test]

@@ -1,0 +1,17 @@
+{
+  "name": "ttl-live-signer",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-17",
+  "workers_dev": true,
+  "build": {
+    "command": "node scripts/build-bootstrap.mjs",
+    "watch_dir": "../tiktok-live/vendor"
+  },
+  "vars": {
+    // Test-friendly default: any browser origin may call the Worker. Before production,
+    // replace this with exact comma-separated origins such as "https://app.example.com".
+    // `wrangler dev` can override these values through a local untracked `.dev.vars` file.
+    "TTL_ALLOWED_ORIGINS": "*",
+    "CF_SIGNER_DEBUG": "false"
+  }
+}

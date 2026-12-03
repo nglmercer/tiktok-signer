@@ -29,18 +29,27 @@ OPTIONS:
     --bundle <PATH>     Signing bundle (overrides SIGNING_BUNDLE / TTL_BUNDLE).
     --bind <ADDR>       Listen address, e.g. 127.0.0.1:18081
                         (default 127.0.0.1:8080, overrides HTTP_BIND / TTL_BIND).
-                        Binding a non-loopback address without API_KEYS prints a
-                        startup warning: anyone reachable could mint tickets.
+                        Binding a non-loopback address requires API_KEYS.
     --api-keys <LIST>   Comma-separated secret=customer pairs (overrides API_KEYS).
     -h, --help          Print this help and exit.
 ";
 
 /// Parsed flags. Everything is optional: unset flags fall back to env, then defaults.
-#[derive(Debug, Default, Clone, PartialEq, Eq)]
+#[derive(Default, Clone, PartialEq, Eq)]
 pub struct CliArgs {
     pub bundle: Option<PathBuf>,
     pub bind: Option<String>,
     pub api_keys: Option<String>,
+}
+
+impl std::fmt::Debug for CliArgs {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CliArgs")
+            .field("bundle", &self.bundle)
+            .field("bind", &self.bind)
+            .field("api_keys_configured", &self.api_keys.is_some())
+            .finish()
+    }
 }
 
 /// How argument parsing asks the binary to stop before doing any work.

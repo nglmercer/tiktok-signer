@@ -185,9 +185,30 @@ impl DiscoveryClient {
     }
 
     pub fn with_timeout(preset: &Preset, timeout: Duration) -> Result<Self, DiscoveryError> {
-        let http = reqwest::Client::builder()
+        Self::with_timeout_and_proxy(preset, timeout, None)
+    }
+
+    /// Build a client whose TikTok requests use an explicitly configured HTTP proxy.
+    pub fn with_timeout_and_proxy(
+        preset: &Preset,
+        timeout: Duration,
+        proxy: Option<&str>,
+    ) -> Result<Self, DiscoveryError> {
+        let mut builder = reqwest::Client::builder()
             .user_agent(preset.user_agent())
-            .timeout(timeout)
+            .timeout(timeout);
+        if let Some(proxy) = proxy.filter(|proxy| !proxy.is_empty()) {
+            let url = if proxy.contains("://") {
+                proxy.to_owned()
+            } else {
+                format!("http://{proxy}")
+            };
+            builder = builder.proxy(
+                reqwest::Proxy::all(url)
+                    .map_err(|error| DiscoveryError::Transport(error.to_string()))?,
+            );
+        }
+        let http = builder
             .build()
             .map_err(|error| DiscoveryError::Transport(error.to_string()))?;
         Ok(Self {

@@ -61,6 +61,11 @@ pub trait Engine: Sized {
 
     /// Sign one URL. `product` is the driver's name for it — see [`product_arg`].
     fn sign(&mut self, url: &str, product: &str) -> Result<String, String>;
+
+    /// Whether an interrupted script left the runtime unsafe to reuse.
+    fn poisoned(&self) -> bool {
+        false
+    }
 }
 
 /// Environment the sandbox reports while signing.
@@ -68,7 +73,7 @@ pub trait Engine: Sized {
 /// The defaults are a Chrome-on-Linux guest with no session. `pinned` is for tests and
 /// differentials only: it freezes the clock and the entropy so two runs agree, which is exactly
 /// what a real signature must not do.
-#[derive(Debug, Clone, Default)]
+#[derive(Clone, Default)]
 pub struct Profile {
     pub user_agent: Option<String>,
     pub cookie: Option<String>,
@@ -76,6 +81,16 @@ pub struct Profile {
     pub stored_token: Option<String>,
     /// Freeze the clock, `performance`, `Math.random` and the entropy sequence.
     pub pinned: bool,
+}
+
+impl std::fmt::Debug for Profile {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Profile")
+            .field("pinned", &self.pinned)
+            .field("has_cookie", &self.cookie.is_some())
+            .field("has_stored_token", &self.stored_token.is_some())
+            .finish_non_exhaustive()
+    }
 }
 
 impl Profile {
@@ -367,7 +382,16 @@ fn worker<E: Engine>(
             continue;
         }
         let answer = engine.sign(&request.url, product_arg(request.product));
+        let poisoned = engine.poisoned();
         let _ = request.reply.send(answer);
+        if poisoned {
+            match E::start(&bundle, &options) {
+                Ok(replacement) => engine = replacement,
+                Err(_) => {
+                    counters.failures.fetch_add(1, Ordering::Relaxed);
+                }
+            }
+        }
     }
 }
 
