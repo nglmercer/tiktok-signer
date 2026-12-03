@@ -8,10 +8,11 @@
 //! forwards bytes. An old signed URL is never reused: each relay resolves a fresh ticket,
 //! mirroring SDK reconnect semantics (re-sign on every new handshake).
 //!
-//! Only `uniqueId` (and an optional `apiKey` query alias, since a page socket cannot send an
-//! `Authorization` header either) enters here. Query keys are tolerated for a local check
-//! tool only: secrets in URLs surface in DevTools, proxy/CDN access logs, tracing, and
-//! pasted URLs. Cookies, signatures and keys never reach logs.
+//! Only `uniqueId` plus authorization enters here. Browser clients should use the short-lived
+//! `relayToken` returned by `/v1/connect`. Long-lived API keys are not accepted in this URL
+//! because URLs surface in DevTools, proxy/CDN access logs, tracing, and pasted URLs. Cookies,
+//! signatures and keys never
+//! reach logs.
 
 use std::sync::Arc;
 
@@ -31,33 +32,38 @@ use tokio_tungstenite::tungstenite::protocol::Role;
 use tokio_tungstenite::tungstenite::Message;
 use tracing::{info, warn};
 
-use super::connect::{connect_response, error_response};
+use super::connect::{add_response_headers, connect_response, error_response};
 use crate::error::ApiError;
 use crate::service::{normalize_unique_id, ConnectService, ConnectStatus, ConnectionDescriptor};
 
-/// Query input. `uniqueId` keeps its POST-contract spelling; `apiKey` exists because a page
-/// socket cannot send headers (see the module docs for why query secrets stay local-only).
+/// Query input. `uniqueId` keeps its POST-contract spelling. `relayToken` is the browser
+/// authorization path. Browser WebSockets cannot send headers, so long-lived API keys
+/// are never accepted in this URL.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LiveParams {
     #[serde(default, alias = "unique_id", alias = "handle", alias = "id")]
     pub unique_id: Option<String>,
-    #[serde(default, alias = "api_key")]
-    pub api_key: Option<String>,
+    #[serde(default, alias = "relay_token")]
+    pub relay_token: Option<String>,
 }
 
 /// `GET /v1/live?uniqueId=<handle>`.
 ///
-/// The ticket is resolved before any upgrade: offline creators and failures answer with the
-/// same JSON contract as `POST /v1/connect`, and only a live descriptor proceeds to the
-/// WebSocket handshake. Taking the raw request (instead of a `WebSocketUpgrade` extractor)
-/// keeps those JSON answers reachable for plain HTTP clients and tests.
+/// The upgrade intent is validated before any discovery or signing work. Plain HTTP clients get
+/// `426 UPGRADE_REQUIRED` immediately; only real WebSocket clients pay the cost of resolving a
+/// fresh ticket and opening the upstream socket. Taking the raw request (instead of a
+/// `WebSocketUpgrade` extractor) keeps that JSON answer reachable for tests.
 pub async fn live(State(service): State<Arc<ConnectService>>, request: Request<Body>) -> Response {
     live_inner(service, request).await
 }
 
 async fn live_inner(service: Arc<ConnectService>, mut request: Request<Body>) -> Response {
     let request_id = service.next_request_id();
+
+    if !is_upgrade(request.headers()) {
+        return upgrade_required_response(request_id);
+    }
 
     let params: LiveParams = match request.uri().query() {
         Some(query) => match serde_urlencoded::from_str(query) {
@@ -72,9 +78,19 @@ async fn live_inner(service: Arc<ConnectService>, mut request: Request<Body>) ->
     };
 
     let customer_id =
-        match service.authenticate(authorization(request.headers(), params.api_key).as_ref()) {
-            Ok(customer_id) => customer_id,
-            Err(error) => return error_response(error, request_id),
+        if request.headers().contains_key(header::AUTHORIZATION) || params.relay_token.is_none() {
+            match service.authenticate(authorization(request.headers()).as_ref()) {
+                Ok(customer_id) => customer_id,
+                Err(error) => return error_response(error, request_id),
+            }
+        } else {
+            match service.verify_relay_token(
+                params.relay_token.as_deref().unwrap_or_default(),
+                &unique_id,
+            ) {
+                Some(customer_id) => customer_id,
+                None => return error_response(ApiError::InvalidRelayToken, request_id),
+            }
         };
     if let Err(error) = service.check_rate_limit(&customer_id, &unique_id).await {
         return error_response(error, request_id);
@@ -105,20 +121,6 @@ async fn live_inner(service: Arc<ConnectService>, mut request: Request<Body>) ->
         },
         ConnectStatus::Offline => return connect_response(ticket, request_id),
     };
-
-    if !is_upgrade(request.headers()) {
-        let mut response = (
-            StatusCode::UPGRADE_REQUIRED,
-            Json(json!({"error": {"code": "UPGRADE_REQUIRED",
-                "message": "GET /v1/live needs a WebSocket client",
-                "retryable": false}})),
-        )
-            .into_response();
-        response
-            .headers_mut()
-            .insert("x-request-id", request_id_header(request_id));
-        return response;
-    }
 
     let upgrade = hyper::upgrade::on(&mut request);
     let mut handshake = match HandshakeRequest::builder()
@@ -207,9 +209,7 @@ async fn live_inner(service: Arc<ConnectService>, mut request: Request<Body>) ->
         .body(Body::empty())
         .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response());
     *response.headers_mut() = handshake_response.headers().clone();
-    response
-        .headers_mut()
-        .insert("x-request-id", request_id_header(request_id));
+    add_response_headers(response.headers_mut(), request_id);
     response
 }
 
@@ -269,13 +269,22 @@ async fn relay(
     info!(request_id, unique_id, room_id, "relay closed");
 }
 
-/// `Authorization` header first (non-browser clients), else the `apiKey` query alias.
-/// Values stay in memory; they are never logged.
-fn authorization(headers: &HeaderMap, api_key: Option<String>) -> Option<HeaderValue> {
-    if let Some(header) = headers.get(header::AUTHORIZATION) {
-        return Some(header.clone());
-    }
-    api_key.and_then(|key| format!("Bearer {key}").parse().ok())
+fn upgrade_required_response(request_id: u64) -> Response {
+    let mut response = (
+        StatusCode::UPGRADE_REQUIRED,
+        Json(json!({"error": {"code": "UPGRADE_REQUIRED",
+            "message": "GET /v1/live needs a WebSocket client",
+            "retryable": false}})),
+    )
+        .into_response();
+    add_response_headers(response.headers_mut(), request_id);
+    response
+}
+
+/// Non-browser clients may send `Authorization` directly; browsers use `relayToken`.
+/// Values stay in memory and are never logged.
+fn authorization(headers: &HeaderMap) -> Option<HeaderValue> {
+    headers.get(header::AUTHORIZATION).cloned()
 }
 
 /// Upgrade intent without consuming the request.
@@ -295,10 +304,6 @@ fn is_upgrade(headers: &HeaderMap) -> bool {
         })
         .unwrap_or(false);
     upgrade && connection
-}
-
-fn request_id_header(request_id: u64) -> HeaderValue {
-    HeaderValue::from_str(&request_id.to_string()).unwrap_or_else(|_| HeaderValue::from_static("0"))
 }
 
 /// The TikTok leg of the relay, with the ticket headers a browser could never send.
@@ -435,10 +440,14 @@ mod tests {
     }
 
     #[test]
-    fn query_bearer_is_accepted_when_no_header_is_present() {
-        let headers = HeaderMap::new();
-        let value = authorization(&headers, Some("secret".into())).unwrap();
+    fn authorization_header_is_forwarded_when_present() {
+        let mut headers = HeaderMap::new();
+        assert!(authorization(&headers).is_none());
+        headers.insert(
+            header::AUTHORIZATION,
+            HeaderValue::from_static("Bearer secret"),
+        );
+        let value = authorization(&headers).unwrap();
         assert_eq!(value.to_str().unwrap(), "Bearer secret");
-        assert!(authorization(&headers, None).is_none());
     }
 }

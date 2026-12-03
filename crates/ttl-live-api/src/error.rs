@@ -33,6 +33,8 @@ pub enum ApiError {
     AuthenticationRequired,
     #[error("API key is invalid")]
     InvalidApiKey,
+    #[error("relay token is invalid or expired")]
+    InvalidRelayToken,
     #[error("too many connection requests")]
     RateLimited {
         message: String,
@@ -61,6 +63,7 @@ impl ApiError {
             Self::UserNotFound => "USER_NOT_FOUND",
             Self::AuthenticationRequired => "AUTHENTICATION_REQUIRED",
             Self::InvalidApiKey => "INVALID_API_KEY",
+            Self::InvalidRelayToken => "INVALID_RELAY_TOKEN",
             Self::RateLimited { .. } => "RATE_LIMITED",
             Self::DiscoveryFailed(_) => "DISCOVERY_FAILED",
             Self::TikTokRefused(_) => "TIKTOK_REFUSED",
@@ -76,7 +79,9 @@ impl ApiError {
         match self {
             Self::InvalidUniqueId => StatusCode::BAD_REQUEST,
             Self::UserNotFound => StatusCode::NOT_FOUND,
-            Self::AuthenticationRequired | Self::InvalidApiKey => StatusCode::UNAUTHORIZED,
+            Self::AuthenticationRequired | Self::InvalidApiKey | Self::InvalidRelayToken => {
+                StatusCode::UNAUTHORIZED
+            }
             Self::RateLimited { .. } => StatusCode::TOO_MANY_REQUESTS,
             Self::DiscoveryFailed(_) => StatusCode::BAD_GATEWAY,
             Self::TikTokRefused(_) | Self::SessionExpired | Self::ChallengeRequired => {
@@ -98,6 +103,7 @@ impl ApiError {
             | Self::UserNotFound
             | Self::AuthenticationRequired
             | Self::InvalidApiKey
+            | Self::InvalidRelayToken
             | Self::TikTokRefused(_)
             | Self::SessionExpired
             | Self::ChallengeRequired

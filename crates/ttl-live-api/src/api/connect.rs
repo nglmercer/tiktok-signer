@@ -85,7 +85,7 @@ pub async fn metrics(State(service): State<Arc<ConnectService>>) -> Response {
 
 pub(crate) fn connect_response(response: ConnectResponse, request_id: u64) -> Response {
     let mut response = (StatusCode::OK, Json(response)).into_response();
-    add_request_id(response.headers_mut(), request_id);
+    add_response_headers(response.headers_mut(), request_id);
     response
 }
 
@@ -94,7 +94,7 @@ pub(crate) fn error_response(error: ApiError, request_id: u64) -> Response {
     let retry_after_ms = error.retry_after_ms();
     let body: ApiErrorEnvelope = error.body();
     let mut response = (status, Json(body)).into_response();
-    add_request_id(response.headers_mut(), request_id);
+    add_response_headers(response.headers_mut(), request_id);
     if let Some(retry_after_ms) = retry_after_ms {
         // RFC 9110 defines Retry-After as seconds for an HTTP-date/delay value. The JSON contract
         // retains millisecond precision for SDK timers; the header uses a conservative ceil.
@@ -106,7 +106,8 @@ pub(crate) fn error_response(error: ApiError, request_id: u64) -> Response {
     response
 }
 
-fn add_request_id(headers: &mut HeaderMap, request_id: u64) {
+pub(crate) fn add_response_headers(headers: &mut HeaderMap, request_id: u64) {
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     if let Ok(value) = HeaderValue::from_str(&request_id.to_string()) {
         headers.insert("x-request-id", value);
     }

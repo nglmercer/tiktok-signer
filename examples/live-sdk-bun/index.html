@@ -15,7 +15,8 @@
 
       The uniqueId comes from the page query string (?uniqueId=@creator,
       aliases: unique_id, id, handle). Optional: ?apiUrl= (default
-      http://127.0.0.1:8080), ?apiKey=. All output is console.log/error only.
+      http://127.0.0.1:8080), ?apiKey= for the initial ticket request. The page uses the
+      ticket's short-lived relayToken for the WebSocket relay. All output is console.log/error only.
     -->
     <script type="module" src="./live.ts"></script>
   </body>

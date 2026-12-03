@@ -1,6 +1,7 @@
 //! Connection-ticket service and adapters around existing repository components.
 
 mod connect;
+mod relay_token;
 pub mod resolver;
 pub mod signer;
 mod snapshot;

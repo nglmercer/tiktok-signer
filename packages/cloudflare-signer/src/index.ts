@@ -45,7 +45,12 @@ interface ConnectTicket {
   roomId?: string;
   status: 'live' | 'offline';
   connection?: ConnectionDescriptor;
+  relayToken?: string;
 }
+
+type AuthResult =
+  | { ok: true; anonymous: boolean; customer: string }
+  | { ok: false; response: Response };
 
 interface SnapshotTicket {
   version: 1;
@@ -69,6 +74,7 @@ const RATE_COST_LIVE = 10;
 const DEFAULT_RELAY_MAX_DURATION_MS = 5 * 60_000;
 const MIN_RELAY_MAX_DURATION_MS = 30_000;
 const MAX_RELAY_MAX_DURATION_MS = 30 * 60_000;
+const RELAY_TOKEN_TTL_MS = 90_000;
 
 interface AsyncCacheEntry<T> {
   started: number;
@@ -215,7 +221,7 @@ async function connect(request: Request, env: Env): Promise<Response> {
   }
 
   incrementCounter('connect_requests_total');
-  const ticket = await connectTicket(uniqueId, env, auth.anonymous);
+  const ticket = await connectTicket(uniqueId, env, auth.anonymous, auth.customer);
   incrementCounter(ticket.status === 'live' ? 'connect_success_total' : 'connect_offline_total');
   return json(ticket);
 }
@@ -305,7 +311,7 @@ async function snapshotTicket(uniqueId: string, env: Env, anonymous: boolean): P
   });
 }
 
-async function connectTicket(uniqueId: string, env: Env, anonymous: boolean): Promise<ConnectTicket> {
+async function connectTicket(uniqueId: string, env: Env, anonymous: boolean, customer: string): Promise<ConnectTicket> {
   return withGuestSessionRetry(env, anonymous, 'ticket', async (identity) => {
   const room = await cachedRoomLookup(uniqueId, identity.cookie);
   if (!room.isLive) {
@@ -339,11 +345,16 @@ async function connectTicket(uniqueId: string, env: Env, anonymous: boolean): Pr
       cookies: identity.cookie,
       userAgent: USER_AGENT,
     },
+    relayToken: await issueRelayToken(env, customer, uniqueId),
   };
   });
 }
 
 async function live(request: Request, env: Env): Promise<Response> {
+  if (!isWebSocketUpgrade(request)) {
+    return errorResponse(426, 'UPGRADE_REQUIRED', 'GET /v1/live needs a WebSocket client', false);
+  }
+
   const url = new URL(request.url);
   const uniqueId = normalizeUniqueId(
     url.searchParams.get('uniqueId')
@@ -356,19 +367,17 @@ async function live(request: Request, env: Env): Promise<Response> {
     return errorResponse(400, 'INVALID_UNIQUE_ID', 'uniqueId must be a valid TikTok username', false);
   }
 
-  const upgrade = isWebSocketUpgrade(request);
-  const limited = await rateLimitResponse(request, env, upgrade ? RATE_COST_LIVE : RATE_COST_CONNECT);
+  const limited = await rateLimitResponse(request, env, RATE_COST_LIVE);
   if (limited) return limited;
 
-  const auth = authenticate(
-    request,
-    env,
-    url.searchParams.get('apiKey') ?? url.searchParams.get('api_key') ?? undefined,
-  );
+  const relayToken = url.searchParams.get('relayToken') ?? url.searchParams.get('relay_token') ?? undefined;
+  const auth = relayToken && !request.headers.get('authorization')
+    ? await authenticateRelayToken(env, relayToken, uniqueId)
+    : authenticate(request, env);
   if (!auth.ok) return auth.response;
 
   incrementCounter('live_requests_total');
-  const ticket = await connectTicket(uniqueId, env, auth.anonymous);
+  const ticket = await connectTicket(uniqueId, env, auth.anonymous, auth.customer);
   if (ticket.status === 'offline') {
     incrementCounter('live_offline_total');
     return json(ticket);
@@ -376,10 +385,6 @@ async function live(request: Request, env: Env): Promise<Response> {
   if (!ticket.connection || !ticket.roomId) {
     throw new PublicError(500, 'INTERNAL_ERROR', 'live ticket is missing its descriptor', false);
   }
-  if (!upgrade) {
-    return errorResponse(426, 'UPGRADE_REQUIRED', 'GET /v1/live needs a WebSocket client', false);
-  }
-
   const tiktok = await dialTikTok(ticket.connection);
   const pair = new WebSocketPair();
   const browser = pair[1];
@@ -392,7 +397,11 @@ async function live(request: Request, env: Env): Promise<Response> {
 }
 
 function isWebSocketUpgrade(request: Request): boolean {
-  return request.headers.get('upgrade')?.toLowerCase() === 'websocket';
+  const upgrade = request.headers.get('upgrade')?.toLowerCase() === 'websocket';
+  const connection = (request.headers.get('connection') ?? '')
+    .split(',')
+    .some((token) => token.trim().toLowerCase() === 'upgrade');
+  return upgrade && connection;
 }
 
 async function dialTikTok(descriptor: ConnectionDescriptor): Promise<WebSocket> {
@@ -527,16 +536,12 @@ function validateSignedSocketUrl(raw: string, roomId: string): void {
   }
 }
 
-function authenticate(
-  request: Request,
-  env: Env,
-  queryApiKey?: string,
-): { ok: true; anonymous: boolean } | { ok: false; response: Response } {
+function authenticate(request: Request, env: Env): AuthResult {
   const keys = parseApiKeys(env.API_KEYS);
   if (keys.size === 0) {
     // A workers.dev route is public by default. Unlike the loopback-first Rust broker, anonymous
     // operation must therefore be an explicit deployment choice rather than the accidental default.
-    if (env.ALLOW_UNAUTHENTICATED === 'true') return { ok: true, anonymous: true };
+    if (env.ALLOW_UNAUTHENTICATED === 'true') return { ok: true, anonymous: true, customer: 'anonymous' };
     return {
       ok: false,
       response: errorResponse(
@@ -548,14 +553,112 @@ function authenticate(
     };
   }
   const header = request.headers.get('authorization') ?? '';
-  const token = header.startsWith('Bearer ') ? header.slice('Bearer '.length) : (queryApiKey ?? '');
+  const token = header.startsWith('Bearer ') ? header.slice('Bearer '.length) : '';
   if (!token) {
     return { ok: false, response: errorResponse(401, 'AUTHENTICATION_REQUIRED', 'authentication is required', false) };
   }
   if (!keys.has(token)) {
     return { ok: false, response: errorResponse(401, 'INVALID_API_KEY', 'API key is invalid', false) };
   }
-  return { ok: true, anonymous: false };
+  return { ok: true, anonymous: false, customer: keys.get(token) ?? 'default' };
+}
+
+async function authenticateRelayToken(env: Env, token: string, uniqueId: string): Promise<AuthResult> {
+  const keys = parseApiKeys(env.API_KEYS);
+  if (keys.size === 0 && env.ALLOW_UNAUTHENTICATED !== 'true') {
+    return {
+      ok: false,
+      response: errorResponse(
+        401,
+        'AUTHENTICATION_REQUIRED',
+        'API_KEYS must be configured, or ALLOW_UNAUTHENTICATED must explicitly be true',
+        false,
+      ),
+    };
+  }
+  const customer = await verifyRelayToken(env, token, uniqueId);
+  if (!customer) {
+    return {
+      ok: false,
+      response: errorResponse(401, 'INVALID_RELAY_TOKEN', 'relay token is invalid or expired', false),
+    };
+  }
+  return { ok: true, anonymous: keys.size === 0, customer };
+}
+
+async function issueRelayToken(env: Env, customer: string, uniqueId: string): Promise<string> {
+  const payload = new TextEncoder().encode(JSON.stringify({
+    v: 1,
+    e: Date.now() + RELAY_TOKEN_TTL_MS,
+    c: customer,
+    u: uniqueId,
+  }));
+  const key = await relayTokenKey(env);
+  const signature = new Uint8Array(await crypto.subtle.sign('HMAC', key, payload));
+  return `rt1.${base64UrlEncode(payload)}.${base64UrlEncode(signature)}`;
+}
+
+async function verifyRelayToken(env: Env, token: string, uniqueId: string): Promise<string | null> {
+  const parts = token.split('.');
+  if (parts.length !== 3 || parts[0] !== 'rt1') return null;
+  const payload = base64UrlDecode(parts[1] ?? '');
+  const signature = base64UrlDecode(parts[2] ?? '');
+  if (!payload || !signature) return null;
+  const key = await relayTokenKey(env);
+  const valid = await crypto.subtle.verify('HMAC', key, signature, payload);
+  if (!valid) return null;
+  try {
+    const body: unknown = JSON.parse(new TextDecoder().decode(payload));
+    if (!isRecord(body) || body.v !== 1 || body.u !== uniqueId) return null;
+    if (typeof body.e !== 'number' || !Number.isFinite(body.e) || body.e <= Date.now()) return null;
+    return typeof body.c === 'string' && body.c ? body.c : null;
+  } catch {
+    return null;
+  }
+}
+
+const relayTokenKeys = new Map<string, Promise<CryptoKey>>();
+
+function relayTokenKey(env: Env): Promise<CryptoKey> {
+  // Deriving the HMAC key from the configured key material keeps tokens valid across isolates
+  // without storing long-lived relay credentials in a database. Keyless deployments use a public
+  // fixed derivation, but authenticateRelayToken accepts those tokens only when anonymous access
+  // was explicitly enabled.
+  const material = `ttl-live-relay-v1\n${env.API_KEYS ?? 'anonymous'}`;
+  const cached = relayTokenKeys.get(material);
+  if (cached) return cached;
+  const key = crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(material),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign', 'verify'],
+  );
+  relayTokenKeys.set(material, key);
+  if (relayTokenKeys.size > 16) relayTokenKeys.clear();
+  return key;
+}
+
+function base64UrlEncode(bytes: Uint8Array): string {
+  let binary = '';
+  for (let index = 0; index < bytes.length; index += 1) {
+    binary += String.fromCharCode(bytes[index] ?? 0);
+  }
+  return btoa(binary).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
+}
+
+function base64UrlDecode(value: string): Uint8Array<ArrayBuffer> | null {
+  if (!/^[A-Za-z0-9_-]+$/.test(value)) return null;
+  try {
+    const base64 = value.replaceAll('-', '+').replaceAll('_', '/');
+    const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4);
+    const binary = atob(padded);
+    const bytes = new Uint8Array(binary.length);
+    for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+    return bytes;
+  } catch {
+    return null;
+  }
 }
 
 function parseApiKeys(raw = ''): Map<string, string> {
@@ -564,8 +667,11 @@ function parseApiKeys(raw = ''): Map<string, string> {
     const trimmed = entry.trim();
     if (!trimmed) continue;
     const separator = trimmed.indexOf('=');
-    if (separator > 0) keys.set(trimmed.slice(0, separator), trimmed.slice(separator + 1));
-    else keys.set(trimmed, 'default');
+    if (separator > 0) {
+      keys.set(trimmed.slice(0, separator), trimmed.slice(separator + 1).trim() || 'default');
+    } else {
+      keys.set(trimmed, 'default');
+    }
   }
   return keys;
 }

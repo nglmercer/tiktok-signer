@@ -16,6 +16,7 @@ export interface ConnectResponse {
   roomId?: string;
   status: ConnectionStatus;
   connection?: ConnectionDescriptor;
+  relayToken?: string;
 }
 
 export interface RoomOwner {
@@ -234,6 +235,7 @@ function parseConnectResponse(value: unknown, requestedUniqueId: string): Connec
       cookies: connection.cookies,
       userAgent: connection.userAgent,
     },
+    ...(typeof value.relayToken === 'string' ? { relayToken: value.relayToken } : {}),
   };
 }
 

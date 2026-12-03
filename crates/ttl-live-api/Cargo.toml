@@ -24,6 +24,7 @@ ttl-live-events = { workspace = true }
 
 anyhow = { workspace = true }
 axum = { workspace = true }
+base64 = { workspace = true }
 reqwest = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -34,10 +35,12 @@ tracing-subscriber = { workspace = true }
 # Browser relay (`GET /v1/live`): the page cannot set Cookie/User-Agent on a
 # TikTok handshake, so the broker dials with the ticket headers and pipes bytes.
 futures-util = "0.3"
+hmac = { workspace = true }
 http = "1"
 hyper = "1"
 hyper-util = { version = "0.1", features = ["tokio"] }
 serde_urlencoded = "0.7"
+sha2 = { workspace = true }
 tokio-tungstenite = { version = "0.30", features = ["rustls-tls-webpki-roots"] }
 
 [dev-dependencies]

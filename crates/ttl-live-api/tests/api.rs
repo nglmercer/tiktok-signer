@@ -25,6 +25,17 @@ impl RoomResolver for Resolver {
     }
 }
 
+struct ExplodingResolver;
+
+impl RoomResolver for ExplodingResolver {
+    fn resolve(
+        &self,
+        _unique_id: String,
+    ) -> ServiceFuture<'_, Result<RoomResolution, ResolveFailure>> {
+        panic!("relay validation must run before room discovery")
+    }
+}
+
 struct Signer;
 
 impl ConnectionSigner for Signer {
@@ -91,6 +102,15 @@ fn live_service_with_origins(allowed_origins: Vec<String>) -> Arc<ConnectService
     )
 }
 
+fn upgrade_guard_service() -> Arc<ConnectService> {
+    let config = AppConfig {
+        connect_requests_per_minute: 10_000,
+        unique_creators_per_minute: 10_000,
+        ..AppConfig::default()
+    };
+    ConnectService::new(Arc::new(ExplodingResolver), Arc::new(Signer), config)
+}
+
 fn offline_service() -> Arc<ConnectService> {
     let config = AppConfig {
         connect_requests_per_minute: 10_000,
@@ -117,18 +137,32 @@ async fn get(app: axum::Router, uri: &str) -> axum::response::Response {
 }
 
 #[tokio::test]
-async fn relay_offline_answers_json_without_an_upgrade() {
-    let response = get(router(offline_service()), "/v1/live?uniqueId=creator").await;
-    assert_eq!(response.status(), StatusCode::OK);
+async fn relay_without_upgrade_is_rejected_before_lookup_or_signing() {
+    let response = get(router(upgrade_guard_service()), "/v1/live?uniqueId=creator").await;
+    assert_eq!(response.status(), StatusCode::UPGRADE_REQUIRED);
     let body: serde_json::Value =
         serde_json::from_slice(&to_bytes(response.into_body(), usize::MAX).await.unwrap()).unwrap();
-    assert_eq!(body["uniqueId"], "creator");
-    assert_eq!(body["status"], "offline");
+    assert_eq!(body["error"]["code"], "UPGRADE_REQUIRED");
+}
+
+async fn websocket_get(app: axum::Router, uri: &str) -> axum::response::Response {
+    app.oneshot(
+        Request::builder()
+            .uri(uri.to_owned())
+            .header("connection", "upgrade")
+            .header("upgrade", "websocket")
+            .header("sec-websocket-version", "13")
+            .header("sec-websocket-key", "dGhlIHNhbXBsZSBub25jZQ==")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await
+    .unwrap()
 }
 
 #[tokio::test]
 async fn relay_rejects_invalid_unique_ids_with_the_common_error_shape() {
-    let response = get(router(live_service()), "/v1/live?uniqueId=@@nope").await;
+    let response = websocket_get(router(live_service()), "/v1/live?uniqueId=@@nope").await;
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
     let body: serde_json::Value =
         serde_json::from_slice(&to_bytes(response.into_body(), usize::MAX).await.unwrap()).unwrap();
@@ -163,6 +197,20 @@ async fn live_contract_accepts_only_unique_id_and_returns_descriptor() {
         .as_str()
         .unwrap()
         .starts_with("wss://"));
+    assert!(body["relayToken"].as_str().unwrap().starts_with("rt1."));
+}
+
+#[tokio::test]
+async fn relay_rejects_invalid_relay_tokens_before_lookup_or_signing() {
+    let response = websocket_get(
+        router(upgrade_guard_service()),
+        "/v1/live?uniqueId=creator&relayToken=invalid",
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    let body: serde_json::Value =
+        serde_json::from_slice(&to_bytes(response.into_body(), usize::MAX).await.unwrap()).unwrap();
+    assert_eq!(body["error"]["code"], "INVALID_RELAY_TOKEN");
 }
 
 #[tokio::test]
@@ -413,6 +461,9 @@ async fn active_relay_limit_is_held_until_close_and_idle_cleanup() {
     let server = tokio::spawn(async move {
         axum::serve(listener, app).await.unwrap();
     });
+    let ticket = service.connect("creator", "anonymous", 999).await.unwrap();
+    let relay_token = ticket.relay_token.expect("live tickets issue relay tokens");
+    let url = format!("{url}&relayToken={relay_token}");
     let (mut browser, _) = tokio_tungstenite::connect_async(&url).await.unwrap();
     assert_eq!(
         service
