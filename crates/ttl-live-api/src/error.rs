@@ -148,13 +148,17 @@ impl ApiError {
 /// account first") appears in the live-search tests, and `20003` ("User doesn't login") is
 /// documented by the transport probes. Verification is classified from explicit challenge text,
 /// never from invented numeric constants; every other code remains an unknown TikTok refusal.
-fn classify_refusal(message: String) -> ApiError {
+pub(crate) fn is_session_expired_refusal(message: &str) -> bool {
     let lower = message.to_ascii_lowercase();
-    if lower.contains("status_code=2483")
+    lower.contains("status_code=2483")
         || lower.contains("status_code=20003")
         || lower.contains("please login your account first")
         || lower.contains("user doesn't login")
-    {
+}
+
+fn classify_refusal(message: String) -> ApiError {
+    let lower = message.to_ascii_lowercase();
+    if is_session_expired_refusal(&lower) {
         return ApiError::SessionExpired;
     }
     if lower.contains("captcha")

@@ -5,6 +5,8 @@ use ttl_sign_core::{
 };
 
 use super::ServiceFuture;
+use crate::error::is_session_expired_refusal;
+use crate::identity::SessionManager;
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct SignedConnection {
@@ -86,6 +88,51 @@ impl ConnectionSigner for BackendSigner {
 
     fn identity(&self) -> ClientIdentity {
         self.backend.identity()
+    }
+}
+
+/// Session-aware signer facade. It delegates to the currently installed signer and refreshes a
+/// rejected guest identity once before retrying the same room.
+pub struct SessionedSigner {
+    sessions: Arc<SessionManager>,
+}
+
+impl SessionedSigner {
+    pub fn new(sessions: Arc<SessionManager>) -> Self {
+        Self { sessions }
+    }
+}
+
+impl ConnectionSigner for SessionedSigner {
+    fn sign_room(
+        &self,
+        room_id: String,
+    ) -> ServiceFuture<'_, Result<SignedConnection, SignFailure>> {
+        Box::pin(async move {
+            let snapshot = self.sessions.snapshot();
+            let first = snapshot.signer.sign_room(room_id.clone()).await;
+            let retryable = matches!(
+                &first,
+                Err(SignFailure::Refused(message)) if is_session_expired_refusal(message)
+            );
+            if !retryable || !self.sessions.is_guest() {
+                return first;
+            }
+            match self.sessions.refresh_guest(snapshot.generation).await {
+                Ok(refreshed) if refreshed.generation != snapshot.generation => {
+                    refreshed.signer.sign_room(room_id).await
+                }
+                _ => first,
+            }
+        })
+    }
+
+    fn ready(&self) -> bool {
+        true
+    }
+
+    fn identity(&self) -> ClientIdentity {
+        self.sessions.snapshot().identity
     }
 }
 

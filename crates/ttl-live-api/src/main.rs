@@ -4,8 +4,13 @@ use std::sync::Arc;
 use anyhow::{Context, Result};
 use tracing::info;
 use ttl_live_api::cli::{CliArgs, CliExit, HELP};
-use ttl_live_api::identity::bootstrap_guest_identity;
-use ttl_live_api::service::{BackendSigner, DiscoveryResolver, RoomResolver, SnapshotProvider};
+use ttl_live_api::identity::{
+    bootstrap_guest_identity, GuestBootstrapper, SessionManager, SignerFactory,
+};
+use ttl_live_api::service::{
+    BackendSigner, ConnectionSigner, RoomResolver, SessionDiscoveryResolver, SessionedSigner,
+    SnapshotProvider,
+};
 use ttl_live_api::{router, AppConfig, ConnectService};
 use ttl_live_discovery::{DiscoveryClient, UrlSigner};
 use ttl_sign_core::{CookieJar, DevicePreset, LocationPreset, Preset, ScreenPreset};
@@ -56,7 +61,8 @@ async fn main() -> Result<()> {
         ScreenPreset::FHD,
     );
     let metrics = Arc::new(ttl_live_api::metrics::Metrics::default());
-    let session = match load_session().context("could not load TikTok session")? {
+    let configured_session = load_session().context("could not load TikTok session")?;
+    let session = match configured_session.clone() {
         Some(session) => session,
         None => {
             let identity = bootstrap_guest_identity(
@@ -73,28 +79,54 @@ async fn main() -> Result<()> {
     let bundle_path = cli.bundle_path();
     let source = std::fs::read_to_string(&bundle_path)
         .with_context(|| format!("could not read signing bundle at {}", bundle_path.display()))?;
-    let profile = Profile {
-        user_agent: Some(preset.user_agent()),
-        cookie: Some(session.to_cookie_string()),
-        ..Profile::default()
-    };
-    // The signer is started before the listener is bound. Readiness therefore means the engine
-    // and bundle were actually initialized, not merely that the process exists.
-    let embedded = EmbeddedSigner::with_product(source, profile, TRANSPORT_PRODUCT)
-        .context("could not start the warm embedded signer")?;
-    metrics.observe_signer(embedded.observer());
-    let signer: Box<dyn UrlSigner> = Box::new(embedded);
-    let backend = HeadlessBackend::new(
-        HeadlessConfig::new(preset.clone(), session.clone()).with_timeout(config.request_timeout),
-        signer,
-    )
-    .context("could not build the headless signer backend")?;
 
-    let session_header = session.to_cookie_string();
+    let signer_factory: SignerFactory = {
+        let source = source.clone();
+        let preset = preset.clone();
+        let timeout = config.request_timeout;
+        let metrics = metrics.clone();
+        Arc::new(move |cookies: &CookieJar| {
+            let profile = Profile {
+                user_agent: Some(preset.user_agent()),
+                cookie: Some(cookies.to_cookie_string()),
+                ..Profile::default()
+            };
+            let embedded = EmbeddedSigner::with_product(source.clone(), profile, TRANSPORT_PRODUCT)
+                .map_err(|error| error.to_string())?;
+            metrics.observe_signer(embedded.observer());
+            let signer: Box<dyn UrlSigner> = Box::new(embedded);
+            let backend = HeadlessBackend::new(
+                HeadlessConfig::new(preset.clone(), cookies.clone()).with_timeout(timeout),
+                signer,
+            )
+            .map_err(|error| error.to_string())?;
+            Ok(Arc::new(BackendSigner::new(Arc::new(backend))) as Arc<dyn ConnectionSigner>)
+        })
+    };
+
+    let sessions = if configured_session.is_some() {
+        SessionManager::authenticated(session.clone(), signer_factory.clone())
+    } else {
+        let bootstrapper: GuestBootstrapper = {
+            let user_agent = preset.user_agent();
+            let timeout = config.request_timeout;
+            let metrics = metrics.clone();
+            Arc::new(move || {
+                let user_agent = user_agent.clone();
+                let metrics = metrics.clone();
+                Box::pin(async move {
+                    bootstrap_guest_identity(&user_agent, timeout, Some(&metrics)).await
+                })
+            })
+        };
+        SessionManager::guest(session.clone(), bootstrapper, signer_factory.clone())
+    }
+    .map_err(|error| anyhow::anyhow!("could not initialize the TikTok session manager: {error}"))?;
+    let sessions = Arc::new(sessions);
+
     let discovery = DiscoveryClient::with_timeout(&preset, config.request_timeout)
-        .context("could not build the TikTok discovery client")?
-        .with_session(session_header.clone());
-    let discovery_resolver = Arc::new(DiscoveryResolver::new(discovery));
+        .context("could not build the TikTok discovery client")?;
+    let discovery_resolver = Arc::new(SessionDiscoveryResolver::new(discovery, sessions.clone()));
     let resolver: Arc<dyn RoomResolver> = discovery_resolver.clone();
     let snapshot_provider: Option<Arc<dyn SnapshotProvider>> = Some(discovery_resolver);
     let event_proxy = std::env::var("TTL_EVENT_PROXY")
@@ -107,13 +139,15 @@ async fn main() -> Result<()> {
                 config.request_timeout,
                 Some(&proxy),
             )
-            .context("could not build the proxied TikTok discovery client")?
-            .with_session(session_header);
-            Some(Arc::new(DiscoveryResolver::new(discovery)))
+            .context("could not build the proxied TikTok discovery client")?;
+            Some(Arc::new(SessionDiscoveryResolver::new(
+                discovery,
+                sessions.clone(),
+            )))
         }
         None => None,
     };
-    let signer = Arc::new(BackendSigner::new(Arc::new(backend)));
+    let signer: Arc<dyn ConnectionSigner> = Arc::new(SessionedSigner::new(sessions));
     let service = ConnectService::with_metrics_and_event_resolver(
         resolver,
         signer,

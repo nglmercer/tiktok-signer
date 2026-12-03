@@ -2,6 +2,7 @@ use ttl_live_discovery::{DiscoveryClient, DiscoveryError};
 use ttl_sign_core::room::RoomLookup;
 
 use super::{RoomResolution, ServiceFuture};
+use crate::identity::SessionManager;
 
 /// Discovery failures are reduced to transport-safe classes before reaching the HTTP layer.
 #[derive(Debug, Clone, thiserror::Error)]
@@ -42,6 +43,61 @@ impl DiscoveryResolver {
 
     pub fn client(&self) -> &DiscoveryClient {
         &self.client
+    }
+}
+
+/// Discovery adapter that presents the session manager's current cookie snapshot.
+///
+/// `DiscoveryClient` is cheap to clone because `reqwest::Client` internally shares its connection
+/// pool; cloning here only replaces the cookie header for the current identity generation.
+pub struct SessionDiscoveryResolver {
+    base: DiscoveryClient,
+    sessions: std::sync::Arc<SessionManager>,
+}
+
+impl SessionDiscoveryResolver {
+    pub fn new(base: DiscoveryClient, sessions: std::sync::Arc<SessionManager>) -> Self {
+        Self { base, sessions }
+    }
+
+    fn client(&self) -> DiscoveryClient {
+        self.base
+            .clone()
+            .with_session(self.sessions.cookie_header())
+    }
+}
+
+impl SnapshotProvider for SessionDiscoveryResolver {
+    fn room_info(
+        &self,
+        room_id: String,
+    ) -> ServiceFuture<'_, Result<ttl_sign_core::room::RoomInfo, DiscoveryError>> {
+        Box::pin(async move { self.client().room_info(&room_id).await })
+    }
+
+    fn gift_list(
+        &self,
+        room_id: String,
+    ) -> ServiceFuture<'_, Result<std::sync::Arc<Vec<ttl_sign_core::room::Gift>>, DiscoveryError>>
+    {
+        Box::pin(async move {
+            self.client()
+                .gift_list(&room_id)
+                .await
+                .map(std::sync::Arc::new)
+        })
+    }
+}
+
+impl RoomResolver for SessionDiscoveryResolver {
+    fn resolve(
+        &self,
+        unique_id: String,
+    ) -> ServiceFuture<'_, Result<RoomResolution, ResolveFailure>> {
+        Box::pin(async move {
+            let result = self.client().room_lookup(&unique_id).await;
+            classify(&unique_id, result)
+        })
     }
 }
 
