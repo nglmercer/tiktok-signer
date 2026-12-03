@@ -49,7 +49,7 @@ interface ConnectTicket {
 }
 
 type AuthResult =
-  | { ok: true; anonymous: boolean; customer: string }
+  | { ok: true; anonymous: boolean; customer: string; keyFingerprint: string }
   | { ok: false; response: Response };
 
 interface SnapshotTicket {
@@ -211,7 +211,7 @@ async function rateLimitResponse(
 async function connect(request: Request, env: Env): Promise<Response> {
   const limited = await rateLimitResponse(request, env, RATE_COST_CONNECT);
   if (limited) return limited;
-  const auth = authenticate(request, env);
+  const auth = await authenticate(request, env);
   if (!auth.ok) return auth.response;
 
   const input = await readJsonBody(request);
@@ -221,7 +221,7 @@ async function connect(request: Request, env: Env): Promise<Response> {
   }
 
   incrementCounter('connect_requests_total');
-  const ticket = await connectTicket(uniqueId, env, auth.anonymous, auth.customer);
+  const ticket = await connectTicket(uniqueId, env, auth.anonymous, auth.customer, auth.keyFingerprint);
   incrementCounter(ticket.status === 'live' ? 'connect_success_total' : 'connect_offline_total');
   return json(ticket);
 }
@@ -229,7 +229,7 @@ async function connect(request: Request, env: Env): Promise<Response> {
 async function snapshot(request: Request, env: Env): Promise<Response> {
   const limited = await rateLimitResponse(request, env, RATE_COST_CONNECT);
   if (limited) return limited;
-  const auth = authenticate(request, env);
+  const auth = await authenticate(request, env);
   if (!auth.ok) return auth.response;
 
   const input = await readJsonBody(request);
@@ -311,7 +311,7 @@ async function snapshotTicket(uniqueId: string, env: Env, anonymous: boolean): P
   });
 }
 
-async function connectTicket(uniqueId: string, env: Env, anonymous: boolean, customer: string): Promise<ConnectTicket> {
+async function connectTicket(uniqueId: string, env: Env, anonymous: boolean, customer: string, keyFingerprint: string): Promise<ConnectTicket> {
   return withGuestSessionRetry(env, anonymous, 'ticket', async (identity) => {
   const room = await cachedRoomLookup(uniqueId, identity.cookie);
   if (!room.isLive) {
@@ -345,7 +345,7 @@ async function connectTicket(uniqueId: string, env: Env, anonymous: boolean, cus
       cookies: identity.cookie,
       userAgent: USER_AGENT,
     },
-    relayToken: await issueRelayToken(env, customer, uniqueId),
+    relayToken: await issueRelayToken(env, customer, uniqueId, keyFingerprint),
   };
   });
 }
@@ -373,11 +373,11 @@ async function live(request: Request, env: Env): Promise<Response> {
   const relayToken = url.searchParams.get('relayToken') ?? url.searchParams.get('relay_token') ?? undefined;
   const auth = relayToken && !request.headers.get('authorization')
     ? await authenticateRelayToken(env, relayToken, uniqueId)
-    : authenticate(request, env);
+    : await authenticate(request, env);
   if (!auth.ok) return auth.response;
 
   incrementCounter('live_requests_total');
-  const ticket = await connectTicket(uniqueId, env, auth.anonymous, auth.customer);
+  const ticket = await connectTicket(uniqueId, env, auth.anonymous, auth.customer, auth.keyFingerprint);
   if (ticket.status === 'offline') {
     incrementCounter('live_offline_total');
     return json(ticket);
@@ -481,7 +481,7 @@ function pipeRelay(browser: WebSocket, tiktok: WebSocket, maxDurationMs: number)
 }
 
 async function benchmark(request: Request, env: Env): Promise<Response> {
-  const auth = authenticate(request, env);
+  const auth = await authenticate(request, env);
   if (!auth.ok) return auth.response;
 
   const url = new URL(request.url);
@@ -536,12 +536,12 @@ function validateSignedSocketUrl(raw: string, roomId: string): void {
   }
 }
 
-function authenticate(request: Request, env: Env): AuthResult {
+async function authenticate(request: Request, env: Env): Promise<AuthResult> {
   const keys = parseApiKeys(env.API_KEYS);
   if (keys.size === 0) {
     // A workers.dev route is public by default. Unlike the loopback-first Rust broker, anonymous
     // operation must therefore be an explicit deployment choice rather than the accidental default.
-    if (env.ALLOW_UNAUTHENTICATED === 'true') return { ok: true, anonymous: true, customer: 'anonymous' };
+    if (env.ALLOW_UNAUTHENTICATED === 'true') return { ok: true, anonymous: true, customer: 'anonymous', keyFingerprint: 'anonymous' };
     return {
       ok: false,
       response: errorResponse(
@@ -560,7 +560,7 @@ function authenticate(request: Request, env: Env): AuthResult {
   if (!keys.has(token)) {
     return { ok: false, response: errorResponse(401, 'INVALID_API_KEY', 'API key is invalid', false) };
   }
-  return { ok: true, anonymous: false, customer: keys.get(token) ?? 'default' };
+  return { ok: true, anonymous: false, customer: keys.get(token) ?? 'default', keyFingerprint: await apiKeyFingerprint(token) };
 }
 
 async function authenticateRelayToken(env: Env, token: string, uniqueId: string): Promise<AuthResult> {
@@ -576,30 +576,30 @@ async function authenticateRelayToken(env: Env, token: string, uniqueId: string)
       ),
     };
   }
-  const customer = await verifyRelayToken(env, token, uniqueId);
-  if (!customer) {
+  const verified = await verifyRelayToken(env, token, uniqueId);
+  if (!verified) {
     return {
       ok: false,
       response: errorResponse(401, 'INVALID_RELAY_TOKEN', 'relay token is invalid or expired', false),
     };
   }
-  return { ok: true, anonymous: keys.size === 0, customer };
+  return { ok: true, anonymous: keys.size === 0, customer: verified.customer, keyFingerprint: verified.keyFingerprint };
 }
 
-async function issueRelayToken(env: Env, customer: string, uniqueId: string): Promise<string> {
+async function issueRelayToken(env: Env, customer: string, uniqueId: string, keyFingerprint: string): Promise<string> {
   const payload = new TextEncoder().encode(JSON.stringify({
     v: 1,
     e: Date.now() + RELAY_TOKEN_TTL_MS,
     c: customer,
     u: uniqueId,
-    k: await fingerprintForCustomer(env, customer),
+    k: keyFingerprint,
   }));
   const key = await relayTokenKey(env);
   const signature = new Uint8Array(await crypto.subtle.sign('HMAC', key, payload));
   return `rt1.${base64UrlEncode(payload)}.${base64UrlEncode(signature)}`;
 }
 
-async function verifyRelayToken(env: Env, token: string, uniqueId: string): Promise<string | null> {
+async function verifyRelayToken(env: Env, token: string, uniqueId: string): Promise<{ customer: string; keyFingerprint: string } | null> {
   const parts = token.split('.');
   if (parts.length !== 3 || parts[0] !== 'rt1') return null;
   const payload = base64UrlDecode(parts[1] ?? '');
@@ -614,7 +614,7 @@ async function verifyRelayToken(env: Env, token: string, uniqueId: string): Prom
     if (typeof body.e !== 'number' || !Number.isFinite(body.e) || body.e <= Date.now()) return null;
     if (typeof body.c !== 'string' || !body.c || typeof body.k !== 'string' || !body.k) return null;
     const boundCustomer = await customerForKeyFingerprint(env, body.k);
-    return boundCustomer === body.c ? body.c : null;
+    return boundCustomer === body.c ? { customer: body.c, keyFingerprint: body.k } : null;
   } catch {
     return null;
   }
@@ -623,15 +623,6 @@ async function verifyRelayToken(env: Env, token: string, uniqueId: string): Prom
 async function apiKeyFingerprint(key: string): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key));
   return base64UrlEncode(new Uint8Array(digest));
-}
-
-async function fingerprintForCustomer(env: Env, customer: string): Promise<string> {
-  const keys = parseApiKeys(env.API_KEYS);
-  if (keys.size === 0) return 'anonymous';
-  for (const [key, keyCustomer] of keys) {
-    if (keyCustomer === customer) return apiKeyFingerprint(key);
-  }
-  return 'anonymous';
 }
 
 async function customerForKeyFingerprint(env: Env, fingerprint: string): Promise<string | null> {
@@ -1061,7 +1052,10 @@ function errorResponse(status: number, code: string, message: string, retryable:
       ...(retryAfterMs === undefined ? {} : { retryAfterMs }),
     },
   }, status);
-  if (status === 426) response.headers.set('upgrade', 'websocket');
+  if (status === 426) {
+    response.headers.set('upgrade', 'websocket');
+    response.headers.set('connection', 'upgrade');
+  }
   return response;
 }
 

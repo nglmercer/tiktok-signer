@@ -25,10 +25,11 @@ pub async fn connect(
 ) -> Response {
     let request_id = service.next_request_id();
 
-    let customer_id = match service.authenticate(headers.get(header::AUTHORIZATION)) {
-        Ok(customer_id) => customer_id,
+    let identity = match service.authenticate_identity(headers.get(header::AUTHORIZATION)) {
+        Ok(identity) => identity,
         Err(error) => return error_response(error, request_id),
     };
+    let customer_id = identity.customer_id.clone();
     let body = match to_bytes(body, MAX_CONNECT_BODY_BYTES).await {
         Ok(body) => body,
         Err(_) => return error_response(ApiError::InvalidUniqueId, request_id),
@@ -50,7 +51,15 @@ pub async fn connect(
         Err(error) => return error_response(error, request_id),
     };
 
-    match service.connect(&unique_id, &customer_id, request_id).await {
+    match service
+        .connect(
+            &unique_id,
+            &customer_id,
+            &identity.key_fingerprint,
+            request_id,
+        )
+        .await
+    {
         Ok(response) => connect_response(response, request_id),
         Err(error) => error_response(error, request_id),
     }

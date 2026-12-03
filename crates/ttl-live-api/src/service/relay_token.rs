@@ -25,7 +25,6 @@ pub(crate) fn api_key_fingerprint(key: &str) -> String {
 pub(crate) struct RelayTokenIssuer {
     key: Vec<u8>,
     customers_by_fingerprint: HashMap<String, String>,
-    fingerprints_by_customer: HashMap<String, String>,
 }
 
 impl RelayTokenIssuer {
@@ -41,33 +40,28 @@ impl RelayTokenIssuer {
             ));
         }
         let mut customers_by_fingerprint = HashMap::new();
-        let mut fingerprints_by_customer: HashMap<String, String> = HashMap::new();
         for (key, customer) in api_keys {
-            let fingerprint = api_key_fingerprint(key);
-            customers_by_fingerprint.insert(fingerprint.clone(), customer.clone());
-            fingerprints_by_customer
-                .entry(customer.clone())
-                .or_insert(fingerprint);
+            customers_by_fingerprint.insert(api_key_fingerprint(key), customer.clone());
         }
         if api_keys.is_empty() {
             customers_by_fingerprint
                 .insert(ANONYMOUS_KEY_FINGERPRINT.to_owned(), "anonymous".to_owned());
-            fingerprints_by_customer
-                .insert("anonymous".to_owned(), ANONYMOUS_KEY_FINGERPRINT.to_owned());
         }
         Self {
             key: Sha256::digest(material.as_bytes()).to_vec(),
             customers_by_fingerprint,
-            fingerprints_by_customer,
         }
     }
 
-    pub(crate) fn issue(&self, customer_id: &str, unique_id: &str) -> String {
-        let key_fingerprint = self
-            .fingerprints_by_customer
-            .get(customer_id)
-            .map(String::as_str)
-            .unwrap_or(ANONYMOUS_KEY_FINGERPRINT);
+    /// `key_fingerprint` must belong to the exact API key the caller authenticated with —
+    /// never one looked up by customer label, or keys sharing a label would leak their
+    /// hashes into tokens handed to other key holders.
+    pub(crate) fn issue(
+        &self,
+        customer_id: &str,
+        unique_id: &str,
+        key_fingerprint: &str,
+    ) -> String {
         let expires = now_unix_ms().saturating_add(RELAY_TOKEN_TTL_MS);
         let payload = serde_json::to_vec(&json!({
             "v": 1,
@@ -85,7 +79,7 @@ impl RelayTokenIssuer {
         )
     }
 
-    pub(crate) fn verify(&self, token: &str, unique_id: &str) -> Option<String> {
+    pub(crate) fn verify(&self, token: &str, unique_id: &str) -> Option<(String, String)> {
         let mut parts = token.split('.');
         if parts.next() != Some("rt1") {
             return None;
@@ -116,7 +110,7 @@ impl RelayTokenIssuer {
         {
             return None;
         }
-        Some(customer_id.to_owned())
+        Some((customer_id.to_owned(), key_fingerprint.to_owned()))
     }
 }
 
@@ -156,17 +150,17 @@ mod tests {
     #[test]
     fn tokens_verify_for_the_same_customer_and_creator() {
         let issuer = issuer();
-        let token = issuer.issue("customer", "creator");
+        let token = issuer.issue("customer", "creator", &api_key_fingerprint("secret"));
         assert_eq!(
-            issuer.verify(&token, "creator").as_deref(),
-            Some("customer")
+            issuer.verify(&token, "creator").map(|pair| pair.0),
+            Some("customer".to_owned())
         );
     }
 
     #[test]
     fn tampered_or_wrong_creator_tokens_do_not_verify() {
         let issuer = issuer();
-        let token = issuer.issue("customer", "creator");
+        let token = issuer.issue("customer", "creator", &api_key_fingerprint("secret"));
         assert_eq!(issuer.verify(&token, "other"), None);
         let mut parts: Vec<_> = token.split('.').map(str::to_owned).collect();
         let replacement = if parts[2].starts_with('A') { "B" } else { "A" };
@@ -181,14 +175,14 @@ mod tests {
             "other-secret".to_owned(),
             "customer".to_owned(),
         )]));
-        let token = first.issue("customer", "creator");
+        let token = first.issue("customer", "creator", &api_key_fingerprint("secret"));
         assert_eq!(second.verify(&token, "creator"), None);
     }
 
     #[test]
     fn a_valid_signature_with_an_unbound_customer_does_not_verify() {
         let issuer = issuer();
-        let token = issuer.issue("customer", "creator");
+        let token = issuer.issue("customer", "creator", &api_key_fingerprint("secret"));
         let mut parts: Vec<_> = token.split('.').map(str::to_owned).collect();
         let mut payload: serde_json::Value =
             serde_json::from_slice(&URL_SAFE_NO_PAD.decode(&parts[1]).expect("payload"))

@@ -77,10 +77,10 @@ async fn live_inner(service: Arc<ConnectService>, mut request: Request<Body>) ->
         _ => return error_response(ApiError::InvalidUniqueId, request_id),
     };
 
-    let customer_id =
+    let (customer_id, key_fingerprint) =
         if request.headers().contains_key(header::AUTHORIZATION) || params.relay_token.is_none() {
-            match service.authenticate(authorization(request.headers()).as_ref()) {
-                Ok(customer_id) => customer_id,
+            match service.authenticate_identity(authorization(request.headers()).as_ref()) {
+                Ok(identity) => (identity.customer_id, identity.key_fingerprint),
                 Err(error) => return error_response(error, request_id),
             }
         } else {
@@ -88,7 +88,7 @@ async fn live_inner(service: Arc<ConnectService>, mut request: Request<Body>) ->
                 params.relay_token.as_deref().unwrap_or_default(),
                 &unique_id,
             ) {
-                Some(customer_id) => customer_id,
+                Some(pair) => pair,
                 None => return error_response(ApiError::InvalidRelayToken, request_id),
             }
         };
@@ -105,7 +105,10 @@ async fn live_inner(service: Arc<ConnectService>, mut request: Request<Body>) ->
         Err(error) => return error_response(error, request_id),
     };
 
-    let ticket = match service.connect(&unique_id, &customer_id, request_id).await {
+    let ticket = match service
+        .connect(&unique_id, &customer_id, &key_fingerprint, request_id)
+        .await
+    {
         Ok(ticket) => ticket,
         Err(error) => return error_response(error, request_id),
     };
