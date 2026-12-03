@@ -12,6 +12,10 @@ export type {
   ConnectionDescriptor,
   ConnectionStatus,
   FetchLike,
+  GiftInfo,
+  RoomInfo,
+  RoomOwner,
+  SnapshotResponse,
 } from './api.js';
 export {
   LiveApiError,
