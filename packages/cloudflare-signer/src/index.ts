@@ -613,6 +613,9 @@ async function roomLookup(uniqueId: string, cookie: string): Promise<RoomLookup>
     throw new PublicError(502, 'DISCOVERY_FAILED', 'TikTok room lookup returned invalid JSON', true);
   }
   const statusCode = numberValue(body.status_code);
+  if (statusCode === 10202) {
+    throw new PublicError(404, 'USER_NOT_FOUND', 'TikTok user could not be resolved', false);
+  }
   if (statusCode && statusCode !== 0) {
     const message = stringValue(body.status_msg) ?? 'request refused';
     throw classifyRefusal(`status_code=${statusCode}: ${message}`);
