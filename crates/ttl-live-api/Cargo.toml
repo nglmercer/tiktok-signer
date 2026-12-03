@@ -41,6 +41,7 @@ hyper = "1"
 hyper-util = { version = "0.1", features = ["tokio"] }
 serde_urlencoded = "0.7"
 sha2 = { workspace = true }
+rustls = { version = "0.23", default-features = false, features = ["std", "tls12", "ring"] }
 tokio-tungstenite = { version = "0.30", features = ["rustls-tls-webpki-roots"] }
 
 [dev-dependencies]
