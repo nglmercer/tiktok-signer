@@ -254,7 +254,18 @@ impl ConnectService {
         self.api_keys.authenticate(authorization)
     }
 
-    pub(crate) fn verify_relay_token(&self, token: &str, unique_id: &str) -> Option<String> {
+    pub fn authenticate_identity(
+        &self,
+        authorization: Option<&axum::http::HeaderValue>,
+    ) -> Result<crate::limiter::AuthenticatedIdentity, ApiError> {
+        self.api_keys.authenticate_identity(authorization)
+    }
+
+    pub(crate) fn verify_relay_token(
+        &self,
+        token: &str,
+        unique_id: &str,
+    ) -> Option<(String, String)> {
         self.relay_tokens.verify(token, unique_id)
     }
 
@@ -294,11 +305,13 @@ impl ConnectService {
         &self,
         unique_id: &str,
         customer_id: &str,
+        key_fingerprint: &str,
         request_id: u64,
     ) -> Result<ConnectResponse, ApiError> {
         self.connect_inner(
             unique_id,
             customer_id,
+            key_fingerprint,
             request_id,
             self.resolver.clone(),
             None,
@@ -311,17 +324,26 @@ impl ConnectService {
         &self,
         unique_id: &str,
         customer_id: &str,
+        key_fingerprint: &str,
         request_id: u64,
         resolver: Arc<dyn RoomResolver>,
     ) -> Result<ConnectResponse, ApiError> {
-        self.connect_inner(unique_id, customer_id, request_id, resolver, Some("event"))
-            .await
+        self.connect_inner(
+            unique_id,
+            customer_id,
+            key_fingerprint,
+            request_id,
+            resolver,
+            Some("event"),
+        )
+        .await
     }
 
     async fn connect_inner(
         &self,
         unique_id: &str,
         customer_id: &str,
+        key_fingerprint: &str,
         request_id: u64,
         resolver: Arc<dyn RoomResolver>,
         cache_scope: Option<&'static str>,
@@ -403,7 +425,8 @@ impl ConnectService {
                     descriptor.url,
                     descriptor.cookies,
                     descriptor.user_agent,
-                    self.relay_tokens.issue(customer_id, &unique_id),
+                    self.relay_tokens
+                        .issue(customer_id, &unique_id, key_fingerprint),
                 ))
             }
         }
@@ -694,7 +717,7 @@ mod tests {
                 tasks.spawn(async move {
                     let started = Instant::now();
                     let result = service
-                        .connect(&format!("creator{index}"), "anonymous", 1)
+                        .connect(&format!("creator{index}"), "anonymous", "anonymous", 1)
                         .await;
                     (started.elapsed().as_nanos(), result.is_ok())
                 });
@@ -737,7 +760,10 @@ mod tests {
         for _ in 0..32 {
             let service = Arc::clone(&service);
             tasks.push(tokio::spawn(async move {
-                service.connect("creator", "anonymous", 1).await.unwrap()
+                service
+                    .connect("creator", "anonymous", "anonymous", 1)
+                    .await
+                    .unwrap()
             }));
         }
         for task in tasks {
@@ -772,23 +798,35 @@ mod tests {
             },
         });
 
-        let direct = service.connect("creator", "anonymous", 1).await.unwrap();
+        let direct = service
+            .connect("creator", "anonymous", "anonymous", 1)
+            .await
+            .unwrap();
         assert_eq!(direct.room_id.as_deref(), Some("7300"));
         assert_eq!(default_calls.load(Ordering::Relaxed), 1);
 
         let response = service
-            .connect_with_resolver("creator", "anonymous", 1, event_resolver.clone())
+            .connect_with_resolver(
+                "creator",
+                "anonymous",
+                "anonymous",
+                1,
+                event_resolver.clone(),
+            )
             .await
             .unwrap();
         assert_eq!(response.room_id.as_deref(), Some("7400"));
         assert_eq!(event_calls.load(Ordering::Relaxed), 1);
 
         let response = service
-            .connect_with_resolver("creator", "anonymous", 1, event_resolver)
+            .connect_with_resolver("creator", "anonymous", "anonymous", 1, event_resolver)
             .await
             .unwrap();
         assert_eq!(response.room_id.as_deref(), Some("7400"));
-        let direct = service.connect("creator", "anonymous", 1).await.unwrap();
+        let direct = service
+            .connect("creator", "anonymous", "anonymous", 1)
+            .await
+            .unwrap();
         assert_eq!(direct.room_id.as_deref(), Some("7300"));
         assert_eq!(default_calls.load(Ordering::Relaxed), 1);
         assert_eq!(event_calls.load(Ordering::Relaxed), 1);
@@ -809,7 +847,10 @@ mod tests {
             Arc::new(MockSigner),
             AppConfig::default(),
         );
-        let response = service.connect("creator", "anonymous", 1).await.unwrap();
+        let response = service
+            .connect("creator", "anonymous", "anonymous", 1)
+            .await
+            .unwrap();
         assert_eq!(response.status, ConnectStatus::Offline);
         assert!(response.connection.is_none());
     }

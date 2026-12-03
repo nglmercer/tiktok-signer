@@ -7,7 +7,12 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 
 const RELAY_TOKEN_TTL_MS: u64 = 90_000;
+pub(crate) const ANONYMOUS_KEY_FINGERPRINT: &str = "anonymous";
 type HmacSha256 = Hmac<Sha256>;
+
+pub(crate) fn api_key_fingerprint(key: &str) -> String {
+    URL_SAFE_NO_PAD.encode(Sha256::digest(key.as_bytes()))
+}
 
 /// Stateless, short-lived authorization for browser relay upgrades.
 ///
@@ -19,6 +24,7 @@ type HmacSha256 = Hmac<Sha256>;
 #[derive(Debug, Clone)]
 pub(crate) struct RelayTokenIssuer {
     key: Vec<u8>,
+    customers_by_fingerprint: HashMap<String, String>,
 }
 
 impl RelayTokenIssuer {
@@ -33,18 +39,36 @@ impl RelayTokenIssuer {
                 customer.len()
             ));
         }
+        let mut customers_by_fingerprint = HashMap::new();
+        for (key, customer) in api_keys {
+            customers_by_fingerprint.insert(api_key_fingerprint(key), customer.clone());
+        }
+        if api_keys.is_empty() {
+            customers_by_fingerprint
+                .insert(ANONYMOUS_KEY_FINGERPRINT.to_owned(), "anonymous".to_owned());
+        }
         Self {
             key: Sha256::digest(material.as_bytes()).to_vec(),
+            customers_by_fingerprint,
         }
     }
 
-    pub(crate) fn issue(&self, customer_id: &str, unique_id: &str) -> String {
+    /// `key_fingerprint` must belong to the exact API key the caller authenticated with —
+    /// never one looked up by customer label, or keys sharing a label would leak their
+    /// hashes into tokens handed to other key holders.
+    pub(crate) fn issue(
+        &self,
+        customer_id: &str,
+        unique_id: &str,
+        key_fingerprint: &str,
+    ) -> String {
         let expires = now_unix_ms().saturating_add(RELAY_TOKEN_TTL_MS);
         let payload = serde_json::to_vec(&json!({
             "v": 1,
             "e": expires,
             "c": customer_id,
             "u": unique_id,
+            "k": key_fingerprint,
         }))
         .expect("relay token payload serialization is infallible");
         let signature = hmac_sha256(&self.key, &payload);
@@ -55,7 +79,7 @@ impl RelayTokenIssuer {
         )
     }
 
-    pub(crate) fn verify(&self, token: &str, unique_id: &str) -> Option<String> {
+    pub(crate) fn verify(&self, token: &str, unique_id: &str) -> Option<(String, String)> {
         let mut parts = token.split('.');
         if parts.next() != Some("rt1") {
             return None;
@@ -80,10 +104,13 @@ impl RelayTokenIssuer {
             return None;
         }
         let customer_id = payload.get("c").and_then(|value| value.as_str())?;
-        if customer_id.is_empty() {
+        let key_fingerprint = payload.get("k").and_then(|value| value.as_str())?;
+        if customer_id.is_empty()
+            || self.customers_by_fingerprint.get(key_fingerprint)? != customer_id
+        {
             return None;
         }
-        Some(customer_id.to_owned())
+        Some((customer_id.to_owned(), key_fingerprint.to_owned()))
     }
 }
 
@@ -123,17 +150,17 @@ mod tests {
     #[test]
     fn tokens_verify_for_the_same_customer_and_creator() {
         let issuer = issuer();
-        let token = issuer.issue("customer", "creator");
+        let token = issuer.issue("customer", "creator", &api_key_fingerprint("secret"));
         assert_eq!(
-            issuer.verify(&token, "creator").as_deref(),
-            Some("customer")
+            issuer.verify(&token, "creator").map(|pair| pair.0),
+            Some("customer".to_owned())
         );
     }
 
     #[test]
     fn tampered_or_wrong_creator_tokens_do_not_verify() {
         let issuer = issuer();
-        let token = issuer.issue("customer", "creator");
+        let token = issuer.issue("customer", "creator", &api_key_fingerprint("secret"));
         assert_eq!(issuer.verify(&token, "other"), None);
         let mut parts: Vec<_> = token.split('.').map(str::to_owned).collect();
         let replacement = if parts[2].starts_with('A') { "B" } else { "A" };
@@ -148,7 +175,25 @@ mod tests {
             "other-secret".to_owned(),
             "customer".to_owned(),
         )]));
-        let token = first.issue("customer", "creator");
+        let token = first.issue("customer", "creator", &api_key_fingerprint("secret"));
         assert_eq!(second.verify(&token, "creator"), None);
+    }
+
+    #[test]
+    fn a_valid_signature_with_an_unbound_customer_does_not_verify() {
+        let issuer = issuer();
+        let token = issuer.issue("customer", "creator", &api_key_fingerprint("secret"));
+        let mut parts: Vec<_> = token.split('.').map(str::to_owned).collect();
+        let mut payload: serde_json::Value =
+            serde_json::from_slice(&URL_SAFE_NO_PAD.decode(&parts[1]).expect("payload"))
+                .expect("json");
+        payload["c"] = serde_json::json!("forged-customer");
+        parts[1] = URL_SAFE_NO_PAD.encode(serde_json::to_vec(&payload).expect("json"));
+        let signature = hmac_sha256(
+            &issuer.key,
+            &URL_SAFE_NO_PAD.decode(&parts[1]).expect("payload"),
+        );
+        parts[2] = URL_SAFE_NO_PAD.encode(signature);
+        assert_eq!(issuer.verify(&parts.join("."), "creator"), None);
     }
 }

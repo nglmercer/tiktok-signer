@@ -140,6 +140,13 @@ async fn get(app: axum::Router, uri: &str) -> axum::response::Response {
 async fn relay_without_upgrade_is_rejected_before_lookup_or_signing() {
     let response = get(router(upgrade_guard_service()), "/v1/live?uniqueId=creator").await;
     assert_eq!(response.status(), StatusCode::UPGRADE_REQUIRED);
+    assert_eq!(
+        response
+            .headers()
+            .get("upgrade")
+            .and_then(|v| v.to_str().ok()),
+        Some("websocket")
+    );
     let body: serde_json::Value =
         serde_json::from_slice(&to_bytes(response.into_body(), usize::MAX).await.unwrap()).unwrap();
     assert_eq!(body["error"]["code"], "UPGRADE_REQUIRED");
@@ -461,7 +468,10 @@ async fn active_relay_limit_is_held_until_close_and_idle_cleanup() {
     let server = tokio::spawn(async move {
         axum::serve(listener, app).await.unwrap();
     });
-    let ticket = service.connect("creator", "anonymous", 999).await.unwrap();
+    let ticket = service
+        .connect("creator", "anonymous", "anonymous", 999)
+        .await
+        .unwrap();
     let relay_token = ticket.relay_token.expect("live tickets issue relay tokens");
     let url = format!("{url}&relayToken={relay_token}");
     let (mut browser, _) = tokio_tungstenite::connect_async(&url).await.unwrap();

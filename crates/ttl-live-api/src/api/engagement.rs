@@ -109,10 +109,11 @@ pub async fn engagement(
     if service.config.api_keys.is_empty() {
         return error_response(ApiError::AuthenticationRequired, rid);
     }
-    let customer = match service.authenticate(headers.get(header::AUTHORIZATION)) {
-        Ok(customer) => customer,
+    let identity = match service.authenticate_identity(headers.get(header::AUTHORIZATION)) {
+        Ok(identity) => identity,
         Err(error) => return error_response(error, rid),
     };
+    let customer = identity.customer_id.clone();
     let input = match to_bytes(body, 1024)
         .await
         .ok()
@@ -144,7 +145,7 @@ pub async fn engagement(
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     };
     let ticket = match service
-        .connect_with_resolver(&handle, &customer, rid, resolver)
+        .connect_with_resolver(&handle, &customer, &identity.key_fingerprint, rid, resolver)
         .await
     {
         Ok(v) => v,

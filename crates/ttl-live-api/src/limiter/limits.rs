@@ -5,12 +5,19 @@ use axum::http::HeaderValue;
 use tokio::sync::Mutex;
 
 use crate::error::ApiError;
+use crate::service::relay_token::{api_key_fingerprint, ANONYMOUS_KEY_FINGERPRINT};
 
 /// A non-secret API-key lookup table. The raw key is only compared in memory and is never used in
 /// tracing fields or an error message.
 #[derive(Debug, Clone)]
 pub struct ApiKeyStore {
     keys: HashMap<String, String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AuthenticatedIdentity {
+    pub customer_id: String,
+    pub key_fingerprint: String,
 }
 
 impl ApiKeyStore {
@@ -33,6 +40,33 @@ impl ApiKeyStore {
             return Err(ApiError::InvalidApiKey);
         };
         self.keys.get(key).cloned().ok_or(ApiError::InvalidApiKey)
+    }
+
+    pub fn authenticate_identity(
+        &self,
+        authorization: Option<&HeaderValue>,
+    ) -> Result<AuthenticatedIdentity, ApiError> {
+        if self.keys.is_empty() {
+            return Ok(AuthenticatedIdentity {
+                customer_id: "anonymous".into(),
+                key_fingerprint: ANONYMOUS_KEY_FINGERPRINT.into(),
+            });
+        }
+        let Some(header) = authorization else {
+            return Err(ApiError::AuthenticationRequired);
+        };
+        let value = header.to_str().map_err(|_| ApiError::InvalidApiKey)?;
+        let Some(key) = value.strip_prefix("Bearer ") else {
+            return Err(ApiError::InvalidApiKey);
+        };
+        self.keys
+            .get(key)
+            .cloned()
+            .map(|customer_id| AuthenticatedIdentity {
+                customer_id,
+                key_fingerprint: api_key_fingerprint(key),
+            })
+            .ok_or(ApiError::InvalidApiKey)
     }
 }
 
