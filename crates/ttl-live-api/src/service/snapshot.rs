@@ -106,18 +106,25 @@ impl ConnectService {
             .snapshot_provider
             .clone()
             .ok_or_else(|| ApiError::Internal("snapshot discovery is not configured".into()))?;
-        let room_info = match tokio::time::timeout(
-            self.config.request_timeout,
-            provider.room_info(room_id.clone()),
-        )
-        .await
-        {
-            Ok(Ok(info)) => info,
-            Ok(Err(error)) if room_finished(&error) => {
-                return Ok(SnapshotResponse::offline(unique_id, Some(room_id)));
+        let room_info = {
+            let _slot = self
+                .discovery_slots
+                .clone()
+                .try_acquire_owned()
+                .map_err(|_| ApiError::from(ResolveFailure::Capacity))?;
+            match tokio::time::timeout(
+                self.config.request_timeout,
+                provider.room_info(room_id.clone()),
+            )
+            .await
+            {
+                Ok(Ok(info)) => info,
+                Ok(Err(error)) if room_finished(&error) => {
+                    return Ok(SnapshotResponse::offline(unique_id, Some(room_id)));
+                }
+                Ok(Err(error)) => return Err(snapshot_failure(error).into()),
+                Err(_) => return Err(ResolveFailure::Timeout.into()),
             }
-            Ok(Err(error)) => return Err(snapshot_failure(error).into()),
-            Err(_) => return Err(ResolveFailure::Timeout.into()),
         };
         if !room_info.is_live() {
             return Ok(SnapshotResponse::offline(unique_id, Some(room_id)));
@@ -167,6 +174,11 @@ impl ConnectService {
                 if let Some(gifts) = self.snapshot_store.cached_gifts(room_id) {
                     return Ok(gifts);
                 }
+                let _slot = self
+                    .discovery_slots
+                    .clone()
+                    .try_acquire_owned()
+                    .map_err(|_| ResolveFailure::Capacity)?;
                 let result = match tokio::time::timeout(
                     self.config.request_timeout,
                     provider.gift_list(room_id.to_owned()),
