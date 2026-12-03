@@ -136,6 +136,16 @@ impl SessionManager {
         self.snapshot().cookies.to_cookie_string()
     }
 
+    /// Spawn a refresh that survives caller cancellation: even if the triggering request
+    /// times out, the bootstrap completes and later requests use the fresh identity.
+    pub fn spawn_refresh_guest(
+        self: &Arc<Self>,
+        generation: u64,
+    ) -> tokio::task::JoinHandle<Result<SessionSnapshot, SessionError>> {
+        let this = self.clone();
+        tokio::spawn(async move { this.refresh_guest(generation).await })
+    }
+
     /// Refresh a guest identity unless another request already replaced `generation`.
     ///
     /// The generation check makes the mutex a single-flight without bootstrapping once per

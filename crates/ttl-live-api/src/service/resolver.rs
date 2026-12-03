@@ -91,8 +91,10 @@ impl SessionDiscoveryResolver {
         if !expired || !self.sessions.is_guest() {
             return first;
         }
-        match self.sessions.refresh_guest(before.generation).await {
-            Ok(refreshed) if refreshed.generation != before.generation => op(self.client()).await,
+        match self.sessions.spawn_refresh_guest(before.generation).await {
+            Ok(Ok(refreshed)) if refreshed.generation != before.generation => {
+                op(self.client()).await
+            }
             _ => first,
         }
     }
@@ -367,6 +369,7 @@ mod session_refresh_tests {
 
     #[tokio::test]
     async fn session_refusal_at_discovery_refreshes_once_and_retries_with_new_cookie() {
+        let _ = rustls::crypto::ring::default_provider().install_default();
         let bootstraps = Arc::new(AtomicUsize::new(0));
         let bootstrapper: GuestBootstrapper = {
             let bootstraps = bootstraps.clone();
