@@ -8,10 +8,21 @@
     "watch_dir": "../tiktok-live/vendor"
   },
   "vars": {
-    // Test-friendly default: any browser origin may call the Worker. Before production,
-    // replace this with exact comma-separated origins such as "https://app.example.com".
-    // `wrangler dev` can override these values through a local untracked `.dev.vars` file.
-    "TTL_ALLOWED_ORIGINS": "*",
+    // Public GitHub Pages demo origin. Use a local untracked `.dev.vars` file to override
+    // this while developing, or exact comma-separated origins for another deployment.
+    "TTL_ALLOWED_ORIGINS": "https://nglmercer.github.io",
     "CF_SIGNER_DEBUG": "false"
-  }
+  },
+  "ratelimits": [
+    {
+      "name": "TTL_RATE_LIMIT",
+      "namespace_id": "84927101",
+      "simple": {
+        // Shared token budget per client IP and Cloudflare location. Connect tickets cost
+        // 2 units and relayed LIVE sockets cost 10 units in application code.
+        "limit": 60,
+        "period": 60
+      }
+    }
+  ]
 }
