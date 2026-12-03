@@ -709,7 +709,10 @@ async function cachedGiftList(roomId: string, cookie: string): Promise<unknown[]
   if (cached && cached.expires > Date.now()) return cached.gifts;
   const body = await fetchWebcastJson('gift/list', roomId, cookie);
   const data = isRecord(body.data) ? body.data : {};
-  const rawGifts = Array.isArray(data.gifts) ? data.gifts : [];
+  if (!Array.isArray(data.gifts)) {
+    throw new PublicError(502, 'DISCOVERY_FAILED', 'TikTok gift/list response omitted the gift table', true);
+  }
+  const rawGifts = data.gifts;
   const gifts = rawGifts.map((gift) => {
     const item = isRecord(gift) ? gift : {};
     return {
