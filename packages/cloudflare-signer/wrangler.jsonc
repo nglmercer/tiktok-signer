@@ -19,7 +19,8 @@
       "namespace_id": "84927101",
       "simple": {
         // Shared token budget per client IP and Cloudflare location. Connect tickets cost
-        // 2 units and relayed LIVE sockets cost 10 units in application code.
+        // 2 units, relayed LIVE sockets cost 10 units and discovery reads cost 1 unit
+        // in application code.
         "limit": 60,
         "period": 60
       }
