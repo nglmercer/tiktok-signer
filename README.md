@@ -105,6 +105,12 @@ curl -s -o /tmp/webmssdk.js \
 cargo run -p ttl-sign-server --bin ttl-sign-headless-server --features headless
 ```
 
+When TikTok rotates the bundle, validate and pin a replacement with
+`node scripts/update-webmssdk.mjs --version <version> --write`. The script checks the SHA-256,
+size, compressed VM payload, and required `frontierSign`/`registerWsSigner` entry points before
+updating the runtime pin; use `--expected-sha256` when a digest has already been independently
+verified.
+
 Signing runs in-process, in a QuickJS engine held warm: the same sandbox source, no `node` on the
 host and no process per signature. The Node subprocess signer was removed on 2026-08-19; what used
 to cost 95–105 ms through the server is 70–89 ms under QuickJS (3.1 MB of binary, about 28 ms per
