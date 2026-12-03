@@ -21,6 +21,12 @@ async fn main() -> Result<()> {
         )
         .init();
 
+    // Reqwest uses `rustls-no-provider`; install the process provider before any
+    // discovery or signing client is constructed.
+    rustls::crypto::ring::default_provider()
+        .install_default()
+        .map_err(|_| anyhow::anyhow!("could not install the rustls ring crypto provider"))?;
+
     let cli = match CliArgs::parse() {
         Ok(cli) => cli,
         Err(CliExit::Help) => {
