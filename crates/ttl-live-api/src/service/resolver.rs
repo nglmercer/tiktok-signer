@@ -45,6 +45,42 @@ impl DiscoveryResolver {
     }
 }
 
+/// Metadata needed for an initial room snapshot. Implemented by the discovery adapter so tests
+/// can substitute a small mock instead of performing TikTok I/O.
+pub trait SnapshotProvider: Send + Sync {
+    fn room_info(
+        &self,
+        room_id: String,
+    ) -> ServiceFuture<'_, Result<ttl_sign_core::room::RoomInfo, DiscoveryError>>;
+
+    fn gift_list(
+        &self,
+        room_id: String,
+    ) -> ServiceFuture<'_, Result<std::sync::Arc<Vec<ttl_sign_core::room::Gift>>, DiscoveryError>>;
+}
+
+impl SnapshotProvider for DiscoveryResolver {
+    fn room_info(
+        &self,
+        room_id: String,
+    ) -> ServiceFuture<'_, Result<ttl_sign_core::room::RoomInfo, DiscoveryError>> {
+        Box::pin(async move { self.client.room_info(&room_id).await })
+    }
+
+    fn gift_list(
+        &self,
+        room_id: String,
+    ) -> ServiceFuture<'_, Result<std::sync::Arc<Vec<ttl_sign_core::room::Gift>>, DiscoveryError>>
+    {
+        Box::pin(async move {
+            self.client
+                .gift_list(&room_id)
+                .await
+                .map(std::sync::Arc::new)
+        })
+    }
+}
+
 impl RoomResolver for DiscoveryResolver {
     fn resolve(
         &self,

@@ -13,8 +13,9 @@ use crate::error::ApiError;
 use crate::limiter::{ApiKeyStore, RateDecision, RateLimiter};
 use crate::metrics::Metrics;
 
-use super::resolver::{ResolveFailure, RoomResolver};
+use super::resolver::{ResolveFailure, RoomResolver, SnapshotProvider};
 use super::signer::ConnectionSigner;
+use super::snapshot::SnapshotStore;
 
 const MAX_UNIQUE_ID_LENGTH: usize = 24;
 
@@ -147,6 +148,8 @@ pub struct ConnectService {
     pub(crate) config: AppConfig,
     pub(crate) resolver: Arc<dyn RoomResolver>,
     pub(crate) event_resolver: Option<Arc<dyn RoomResolver>>,
+    pub(crate) snapshot_provider: Option<Arc<dyn SnapshotProvider>>,
+    pub(crate) snapshot_store: SnapshotStore,
     pub(crate) signer: Arc<dyn ConnectionSigner>,
     pub(crate) cache: RoomCache,
     pub(crate) flights: Mutex<HashMap<String, ResolutionFlight>>,
@@ -175,7 +178,7 @@ impl ConnectService {
         config: AppConfig,
         metrics: Arc<Metrics>,
     ) -> Arc<Self> {
-        Self::with_metrics_and_event_resolver(resolver, signer, config, metrics, None)
+        Self::with_metrics_and_event_resolver(resolver, signer, config, metrics, None, None)
     }
 
     pub fn with_metrics_and_event_resolver(
@@ -184,6 +187,7 @@ impl ConnectService {
         config: AppConfig,
         metrics: Arc<Metrics>,
         event_resolver: Option<Arc<dyn RoomResolver>>,
+        snapshot_provider: Option<Arc<dyn SnapshotProvider>>,
     ) -> Arc<Self> {
         metrics
             .signer_capacity
@@ -214,6 +218,8 @@ impl ConnectService {
             config,
             resolver,
             event_resolver,
+            snapshot_provider,
+            snapshot_store: SnapshotStore::default(),
             signer,
             metrics,
             request_ids: AtomicU64::new(0),
@@ -389,7 +395,7 @@ impl ConnectService {
         }
     }
 
-    async fn resolve(
+    pub(crate) async fn resolve(
         &self,
         unique_id: &str,
         cache_key: &str,

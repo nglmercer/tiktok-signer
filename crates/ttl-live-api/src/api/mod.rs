@@ -3,6 +3,7 @@
 mod connect;
 mod engagement;
 mod relay;
+mod snapshot;
 
 pub use connect::{connect, healthz, metrics, readyz};
 pub use relay::live;
@@ -22,6 +23,7 @@ use crate::service::ConnectService;
 pub fn router(service: Arc<ConnectService>) -> Router {
     Router::new()
         .route("/v1/connect", post(connect))
+        .route("/v1/snapshot", post(snapshot::snapshot))
         .route("/v1/live", get(live))
         .route("/v1/engagement", post(engagement::engagement))
         .route("/healthz", get(healthz))
