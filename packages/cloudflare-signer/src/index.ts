@@ -667,8 +667,11 @@ function parseApiKeys(raw = ''): Map<string, string> {
     const trimmed = entry.trim();
     if (!trimmed) continue;
     const separator = trimmed.indexOf('=');
-    if (separator > 0) keys.set(trimmed.slice(0, separator), trimmed.slice(separator + 1));
-    else keys.set(trimmed, 'default');
+    if (separator > 0) {
+      keys.set(trimmed.slice(0, separator), trimmed.slice(separator + 1).trim() || 'default');
+    } else {
+      keys.set(trimmed, 'default');
+    }
   }
   return keys;
 }
