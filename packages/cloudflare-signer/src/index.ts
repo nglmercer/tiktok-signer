@@ -564,6 +564,18 @@ function authenticate(request: Request, env: Env): AuthResult {
 }
 
 async function authenticateRelayToken(env: Env, token: string, uniqueId: string): Promise<AuthResult> {
+  const keys = parseApiKeys(env.API_KEYS);
+  if (keys.size === 0 && env.ALLOW_UNAUTHENTICATED !== 'true') {
+    return {
+      ok: false,
+      response: errorResponse(
+        401,
+        'AUTHENTICATION_REQUIRED',
+        'API_KEYS must be configured, or ALLOW_UNAUTHENTICATED must explicitly be true',
+        false,
+      ),
+    };
+  }
   const customer = await verifyRelayToken(env, token, uniqueId);
   if (!customer) {
     return {
@@ -571,7 +583,7 @@ async function authenticateRelayToken(env: Env, token: string, uniqueId: string)
       response: errorResponse(401, 'INVALID_RELAY_TOKEN', 'relay token is invalid or expired', false),
     };
   }
-  return { ok: true, anonymous: customer === 'anonymous', customer };
+  return { ok: true, anonymous: keys.size === 0, customer };
 }
 
 async function issueRelayToken(env: Env, customer: string, uniqueId: string): Promise<string> {
@@ -609,8 +621,9 @@ const relayTokenKeys = new Map<string, Promise<CryptoKey>>();
 
 function relayTokenKey(env: Env): Promise<CryptoKey> {
   // Deriving the HMAC key from the configured key material keeps tokens valid across isolates
-  // without storing long-lived relay credentials in a database. Anonymous deployments have no
-  // API-key secret to protect, so their fixed derivation does not weaken authenticated setups.
+  // without storing long-lived relay credentials in a database. Keyless deployments use a public
+  // fixed derivation, but authenticateRelayToken accepts those tokens only when anonymous access
+  // was explicitly enabled.
   const material = `ttl-live-relay-v1\n${env.API_KEYS ?? 'anonymous'}`;
   const cached = relayTokenKeys.get(material);
   if (cached) return cached;
