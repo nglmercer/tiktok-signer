@@ -225,6 +225,11 @@ impl DiscoveryClient {
         self
     }
 
+    /// The cookie header this client presents, for identity-consistency assertions.
+    pub fn session_cookie(&self) -> &str {
+        &self.session
+    }
+
     /// Resolve `unique_id` → `room_id`. Unsigned, no cookies, no browser.
     ///
     /// A leading `@` is tolerated; [`ttl_sign_core::room::room_lookup_url`] normalizes it.
@@ -232,9 +237,14 @@ impl DiscoveryClient {
         let url = room::room_lookup_url(unique_id);
         tracing::debug!(unique_id, "native room lookup");
 
-        let response = self
-            .http
-            .get(&url)
+        let mut request = self.http.get(&url);
+        if !self.session.is_empty() {
+            // The endpoint answers without a cookie, but presenting the session makes the
+            // lookup double as the broker's identity probe: a session-invalidation refusal
+            // here is the same one the cookie-carrying endpoints would return.
+            request = request.header("cookie", self.session.clone());
+        }
+        let response = request
             .send()
             .await
             .map_err(|error| DiscoveryError::Transport(error.to_string()))?;
