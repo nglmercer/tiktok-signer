@@ -220,6 +220,8 @@ function isWebSocketUpgrade(request: Request): boolean {
 
 async function dialTikTok(descriptor: ConnectionDescriptor): Promise<WebSocket> {
   const upgradeUrl = descriptor.url.replace(/^wss:/i, 'https:').replace(/^ws:/i, 'http:');
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 15_000);
   let response: Response;
   try {
     response = await fetch(upgradeUrl, {
@@ -229,10 +231,12 @@ async function dialTikTok(descriptor: ConnectionDescriptor): Promise<WebSocket> 
         'user-agent': descriptor.userAgent,
         origin: TIKTOK_ORIGIN,
       },
-      signal: AbortSignal.timeout(15_000),
+      signal: controller.signal,
     });
   } catch {
     throw new PublicError(502, 'DISCOVERY_FAILED', 'TikTok LIVE socket could not be opened', true);
+  } finally {
+    clearTimeout(timer);
   }
   if (!response.webSocket) {
     throw new PublicError(
