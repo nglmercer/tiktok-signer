@@ -31,10 +31,26 @@ interface RoomLookup {
   isLive: boolean;
 }
 
+interface ConnectionDescriptor {
+  url: string;
+  cookies: string;
+  userAgent: string;
+}
+
+interface ConnectTicket {
+  version: 1;
+  uniqueId: string;
+  roomId?: string;
+  status: 'live' | 'offline';
+  connection?: ConnectionDescriptor;
+}
+
 const GUEST_BOOTSTRAP_URL = 'https://www.tiktok.com/live';
+const TIKTOK_ORIGIN = 'https://www.tiktok.com';
 const ROOM_STATUS_LIVE = 2;
 const FALLBACK_DEVICE_ID = '7300000000000000001';
 const MAX_UNIQUE_ID_LENGTH = 24;
+const MAX_RELAY_BUFFERED_BYTES = 32 * 1024 * 1024;
 
 interface AsyncCacheEntry<T> {
   started: number;
@@ -84,6 +100,9 @@ async function route(request: Request, env: Env): Promise<Response> {
       if (url.pathname === '/v1/connect' && request.method === 'POST') {
         return cors(await connect(request, env));
       }
+      if (url.pathname === '/v1/live' && request.method === 'GET') {
+        return cors(await live(request, env));
+      }
       if (url.pathname === '/debug/benchmark' && env.CF_SIGNER_DEBUG === 'true') {
         return cors(await benchmark(request, env));
       }
@@ -108,8 +127,12 @@ async function connect(request: Request, env: Env): Promise<Response> {
     return errorResponse(400, 'INVALID_UNIQUE_ID', 'uniqueId must be a valid TikTok username', false);
   }
 
+  return json(await connectTicket(uniqueId, env, auth.anonymous));
+}
+
+async function connectTicket(uniqueId: string, env: Env, anonymous: boolean): Promise<ConnectTicket> {
   const identity = await sessionIdentity(env);
-  if (auth.anonymous && identity.authenticated) {
+  if (anonymous && identity.authenticated) {
     throw new PublicError(
       500,
       'INTERNAL_ERROR',
@@ -120,11 +143,11 @@ async function connect(request: Request, env: Env): Promise<Response> {
 
   const room = await cachedRoomLookup(uniqueId, identity.cookie);
   if (!room.isLive) {
-    return json({
+    return {
       version: 1,
       uniqueId,
       status: 'offline',
-    });
+    };
   }
 
   const jar = parseCookies(identity.cookie);
@@ -140,7 +163,7 @@ async function connect(request: Request, env: Env): Promise<Response> {
   const signedUrl = signer.sign(unsignedUrl, PRODUCT.ws);
   validateSignedSocketUrl(signedUrl, room.roomId);
 
-  return json({
+  return {
     version: 1,
     uniqueId,
     roomId: room.roomId,
@@ -150,7 +173,106 @@ async function connect(request: Request, env: Env): Promise<Response> {
       cookies: identity.cookie,
       userAgent: USER_AGENT,
     },
-  });
+  };
+}
+
+async function live(request: Request, env: Env): Promise<Response> {
+  const url = new URL(request.url);
+  const uniqueId = normalizeUniqueId(
+    url.searchParams.get('uniqueId')
+      ?? url.searchParams.get('unique_id')
+      ?? url.searchParams.get('handle')
+      ?? url.searchParams.get('id')
+      ?? undefined,
+  );
+  if (!uniqueId) {
+    return errorResponse(400, 'INVALID_UNIQUE_ID', 'uniqueId must be a valid TikTok username', false);
+  }
+
+  const auth = authenticate(
+    request,
+    env,
+    url.searchParams.get('apiKey') ?? url.searchParams.get('api_key') ?? undefined,
+  );
+  if (!auth.ok) return auth.response;
+
+  const ticket = await connectTicket(uniqueId, env, auth.anonymous);
+  if (ticket.status === 'offline') return json(ticket);
+  if (!ticket.connection || !ticket.roomId) {
+    throw new PublicError(500, 'INTERNAL_ERROR', 'live ticket is missing its descriptor', false);
+  }
+  if (!isWebSocketUpgrade(request)) {
+    return errorResponse(426, 'UPGRADE_REQUIRED', 'GET /v1/live needs a WebSocket client', false);
+  }
+
+  const tiktok = await dialTikTok(ticket.connection);
+  const pair = new WebSocketPair();
+  const browser = pair[1];
+  browser.accept({ allowHalfOpen: true });
+  browser.binaryType = 'arraybuffer';
+  pipeRelay(browser, tiktok);
+  return new Response(null, { status: 101, webSocket: pair[0] });
+}
+
+function isWebSocketUpgrade(request: Request): boolean {
+  return request.headers.get('upgrade')?.toLowerCase() === 'websocket';
+}
+
+async function dialTikTok(descriptor: ConnectionDescriptor): Promise<WebSocket> {
+  const upgradeUrl = descriptor.url.replace(/^wss:/i, 'https:').replace(/^ws:/i, 'http:');
+  let response: Response;
+  try {
+    response = await fetch(upgradeUrl, {
+      headers: {
+        upgrade: 'websocket',
+        cookie: descriptor.cookies,
+        'user-agent': descriptor.userAgent,
+        origin: TIKTOK_ORIGIN,
+      },
+      signal: AbortSignal.timeout(15_000),
+    });
+  } catch {
+    throw new PublicError(502, 'DISCOVERY_FAILED', 'TikTok LIVE socket could not be opened', true);
+  }
+  if (!response.webSocket) {
+    throw new PublicError(
+      502,
+      'DISCOVERY_FAILED',
+      `TikTok LIVE socket refused the upgrade (HTTP ${response.status})`,
+      true,
+    );
+  }
+  const socket = response.webSocket;
+  socket.binaryType = 'arraybuffer';
+  return socket;
+}
+
+function pipeRelay(browser: WebSocket, tiktok: WebSocket): void {
+  let closing = false;
+  const closeBoth = (code: number, reason: string) => {
+    if (closing) return;
+    closing = true;
+    for (const socket of [browser, tiktok]) {
+      try { socket.close(code, reason); } catch { /* Already closed. */ }
+    }
+  };
+  const forward = (target: WebSocket) => (event: MessageEvent) => {
+    if (closing) return;
+    try {
+      target.send(event.data);
+      if (target.bufferedAmount > MAX_RELAY_BUFFERED_BYTES) closeBoth(1009, 'relay backpressure');
+    } catch {
+      closeBoth(1011, 'relay send failed');
+    }
+  };
+
+  browser.addEventListener('message', forward(tiktok));
+  tiktok.addEventListener('message', forward(browser));
+  browser.addEventListener('close', () => closeBoth(1000, 'browser closed'));
+  tiktok.addEventListener('close', () => closeBoth(1000, 'tiktok closed'));
+  browser.addEventListener('error', () => closeBoth(1011, 'browser error'));
+  tiktok.addEventListener('error', () => closeBoth(1011, 'tiktok error'));
+  tiktok.accept({ allowHalfOpen: true });
 }
 
 async function benchmark(request: Request, env: Env): Promise<Response> {
@@ -209,7 +331,11 @@ function validateSignedSocketUrl(raw: string, roomId: string): void {
   }
 }
 
-function authenticate(request: Request, env: Env): { ok: true; anonymous: boolean } | { ok: false; response: Response } {
+function authenticate(
+  request: Request,
+  env: Env,
+  queryApiKey?: string,
+): { ok: true; anonymous: boolean } | { ok: false; response: Response } {
   const keys = parseApiKeys(env.API_KEYS);
   if (keys.size === 0) {
     // A workers.dev route is public by default. Unlike the loopback-first Rust broker, anonymous
@@ -226,7 +352,7 @@ function authenticate(request: Request, env: Env): { ok: true; anonymous: boolea
     };
   }
   const header = request.headers.get('authorization') ?? '';
-  const token = header.startsWith('Bearer ') ? header.slice('Bearer '.length) : '';
+  const token = header.startsWith('Bearer ') ? header.slice('Bearer '.length) : (queryApiKey ?? '');
   if (!token) {
     return { ok: false, response: errorResponse(401, 'AUTHENTICATION_REQUIRED', 'authentication is required', false) };
   }
@@ -472,7 +598,7 @@ function originAllowed(env: Env, origin: string): boolean {
   return (env.TTL_ALLOWED_ORIGINS ?? '')
     .split(',')
     .map((value) => value.trim())
-    .some((value) => value === origin && (value.startsWith('https://') || value.startsWith('http://')));
+    .some((value) => value === '*' || (value === origin && (value.startsWith('https://') || value.startsWith('http://'))));
 }
 
 function stringValue(value: unknown): string | undefined {
