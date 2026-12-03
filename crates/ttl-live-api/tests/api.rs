@@ -140,6 +140,13 @@ async fn get(app: axum::Router, uri: &str) -> axum::response::Response {
 async fn relay_without_upgrade_is_rejected_before_lookup_or_signing() {
     let response = get(router(upgrade_guard_service()), "/v1/live?uniqueId=creator").await;
     assert_eq!(response.status(), StatusCode::UPGRADE_REQUIRED);
+    assert_eq!(
+        response
+            .headers()
+            .get("upgrade")
+            .and_then(|v| v.to_str().ok()),
+        Some("websocket")
+    );
     let body: serde_json::Value =
         serde_json::from_slice(&to_bytes(response.into_body(), usize::MAX).await.unwrap()).unwrap();
     assert_eq!(body["error"]["code"], "UPGRADE_REQUIRED");

@@ -279,6 +279,9 @@ fn upgrade_required_response(request_id: u64) -> Response {
         .into_response();
     add_response_headers(response.headers_mut(), request_id);
     response
+        .headers_mut()
+        .insert(header::UPGRADE, HeaderValue::from_static("websocket"));
+    response
 }
 
 /// Non-browser clients may send `Authorization` directly; browsers use `relayToken`.

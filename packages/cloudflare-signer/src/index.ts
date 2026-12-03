@@ -592,6 +592,7 @@ async function issueRelayToken(env: Env, customer: string, uniqueId: string): Pr
     e: Date.now() + RELAY_TOKEN_TTL_MS,
     c: customer,
     u: uniqueId,
+    k: await fingerprintForCustomer(env, customer),
   }));
   const key = await relayTokenKey(env);
   const signature = new Uint8Array(await crypto.subtle.sign('HMAC', key, payload));
@@ -611,10 +612,36 @@ async function verifyRelayToken(env: Env, token: string, uniqueId: string): Prom
     const body: unknown = JSON.parse(new TextDecoder().decode(payload));
     if (!isRecord(body) || body.v !== 1 || body.u !== uniqueId) return null;
     if (typeof body.e !== 'number' || !Number.isFinite(body.e) || body.e <= Date.now()) return null;
-    return typeof body.c === 'string' && body.c ? body.c : null;
+    if (typeof body.c !== 'string' || !body.c || typeof body.k !== 'string' || !body.k) return null;
+    const boundCustomer = await customerForKeyFingerprint(env, body.k);
+    return boundCustomer === body.c ? body.c : null;
   } catch {
     return null;
   }
+}
+
+async function apiKeyFingerprint(key: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key));
+  return base64UrlEncode(new Uint8Array(digest));
+}
+
+async function fingerprintForCustomer(env: Env, customer: string): Promise<string> {
+  const keys = parseApiKeys(env.API_KEYS);
+  if (keys.size === 0) return 'anonymous';
+  for (const [key, keyCustomer] of keys) {
+    if (keyCustomer === customer) return apiKeyFingerprint(key);
+  }
+  return 'anonymous';
+}
+
+async function customerForKeyFingerprint(env: Env, fingerprint: string): Promise<string | null> {
+  const keys = parseApiKeys(env.API_KEYS);
+  if (keys.size === 0) return fingerprint === 'anonymous' ? 'anonymous' : null;
+  let matched: string | null = null;
+  for (const [key, customer] of keys) {
+    if ((await apiKeyFingerprint(key)) === fingerprint) matched = customer;
+  }
+  return matched;
 }
 
 const relayTokenKeys = new Map<string, Promise<CryptoKey>>();
@@ -1026,7 +1053,7 @@ class PublicError extends Error {
 }
 
 function errorResponse(status: number, code: string, message: string, retryable: boolean, retryAfterMs?: number): Response {
-  return json({
+  const response = json({
     error: {
       code,
       message,
@@ -1034,6 +1061,8 @@ function errorResponse(status: number, code: string, message: string, retryable:
       ...(retryAfterMs === undefined ? {} : { retryAfterMs }),
     },
   }, status);
+  if (status === 426) response.headers.set('upgrade', 'websocket');
+  return response;
 }
 
 function json(value: unknown, status = 200): Response {
