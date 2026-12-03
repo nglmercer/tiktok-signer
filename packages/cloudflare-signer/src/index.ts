@@ -160,16 +160,47 @@ async function snapshot(request: Request, env: Env): Promise<Response> {
   return json(await snapshotTicket(uniqueId, env, auth.anonymous));
 }
 
-async function snapshotTicket(uniqueId: string, env: Env, anonymous: boolean): Promise<SnapshotTicket> {
-  const identity = await sessionIdentity(env);
+async function withGuestSessionRetry<T>(
+  env: Env,
+  anonymous: boolean,
+  operationName: string,
+  operation: (identity: SessionIdentity) => Promise<T>,
+): Promise<T> {
+  const configured = Boolean(env.TTL_SESSION_COOKIE?.trim());
+  const first = await sessionIdentity(env);
+  assertAnonymousIdentity(first, anonymous, operationName);
+  try {
+    return await operation(first);
+  } catch (error) {
+    if (configured || !(error instanceof PublicError) || error.code !== 'SESSION_EXPIRED') throw error;
+    invalidateGuestIdentity(first);
+    const second = await sessionIdentity(env);
+    assertAnonymousIdentity(second, anonymous, operationName);
+    return operation(second);
+  }
+}
+
+function assertAnonymousIdentity(identity: SessionIdentity, anonymous: boolean, operationName: string): void {
   if (anonymous && identity.authenticated) {
     throw new PublicError(
       500,
       'INTERNAL_ERROR',
-      'unauthenticated snapshot access cannot use an authenticated TikTok session',
+      `unauthenticated ${operationName} access cannot use an authenticated TikTok session`,
       false,
     );
   }
+}
+
+function invalidateGuestIdentity(identity: SessionIdentity): void {
+  guestIdentities.delete('guest');
+  signers.delete(`${USER_AGENT}
+${identity.cookie}`);
+  roomCache.clear();
+  giftCache.clear();
+}
+
+async function snapshotTicket(uniqueId: string, env: Env, anonymous: boolean): Promise<SnapshotTicket> {
+  return withGuestSessionRetry(env, anonymous, 'snapshot', async (identity) => {
   const room = await cachedRoomLookup(uniqueId, identity.cookie);
   if (!room.isLive) {
     return { version: 1, uniqueId, status: 'offline' };
@@ -186,19 +217,11 @@ async function snapshotTicket(uniqueId: string, env: Env, anonymous: boolean): P
     roomInfo,
     gifts: await cachedGiftList(room.roomId, identity.cookie),
   };
+  });
 }
 
 async function connectTicket(uniqueId: string, env: Env, anonymous: boolean): Promise<ConnectTicket> {
-  const identity = await sessionIdentity(env);
-  if (anonymous && identity.authenticated) {
-    throw new PublicError(
-      500,
-      'INTERNAL_ERROR',
-      'unauthenticated ticket access cannot use an authenticated TikTok session',
-      false,
-    );
-  }
-
+  return withGuestSessionRetry(env, anonymous, 'ticket', async (identity) => {
   const room = await cachedRoomLookup(uniqueId, identity.cookie);
   if (!room.isLive) {
     return {
@@ -232,6 +255,7 @@ async function connectTicket(uniqueId: string, env: Env, anonymous: boolean): Pr
       userAgent: USER_AGENT,
     },
   };
+  });
 }
 
 async function live(request: Request, env: Env): Promise<Response> {
@@ -519,7 +543,15 @@ async function roomLookup(uniqueId: string, cookie: string): Promise<RoomLookup>
   } catch {
     throw new PublicError(502, 'DISCOVERY_FAILED', 'TikTok room lookup returned invalid JSON', true);
   }
-  if (!isRecord(body) || !isRecord(body.data) || !isRecord(body.data.user)) {
+  if (!isRecord(body)) {
+    throw new PublicError(502, 'DISCOVERY_FAILED', 'TikTok room lookup returned invalid JSON', true);
+  }
+  const statusCode = numberValue(body.status_code);
+  if (statusCode && statusCode !== 0) {
+    const message = stringValue(body.status_msg) ?? 'request refused';
+    throw classifyRefusal(`status_code=${statusCode}: ${message}`);
+  }
+  if (!isRecord(body.data) || !isRecord(body.data.user)) {
     throw new PublicError(404, 'USER_NOT_FOUND', 'TikTok user could not be resolved', false);
   }
   const user = body.data.user;
@@ -558,8 +590,13 @@ async function fetchWebcastJson(path: string, roomId: string, cookie: string): P
   } catch {
     throw new PublicError(502, 'DISCOVERY_FAILED', `TikTok ${path} returned invalid JSON`, true);
   }
-  if (!isRecord(body) || body.status_code !== 0) {
-    throw new PublicError(502, 'TIKTOK_REFUSED', `TikTok refused ${path}`, false);
+  if (!isRecord(body)) {
+    throw new PublicError(502, 'DISCOVERY_FAILED', `TikTok ${path} returned invalid JSON`, true);
+  }
+  if (body.status_code !== 0) {
+    const statusCode = numberValue(body.status_code) ?? 'unknown';
+    const message = stringValue(body.status_msg) ?? stringValue((body.data as Record<string, unknown>)?.message) ?? 'request refused';
+    throw classifyRefusal(`status_code=${statusCode}: ${message}`);
   }
   return body;
 }
@@ -703,6 +740,30 @@ function absorbCookies(jar: Map<string, string>, response: Response): void {
 function splitSetCookie(raw: string | null): string[] {
   if (!raw) return [];
   return raw.split(/,(?=\s*[^=;,]+=[^=;,]+)/).map((part) => part.trim()).filter(Boolean);
+}
+
+function classifyRefusal(detail: string): PublicError {
+  const lower = detail.toLowerCase();
+  if (lower.includes('status_code=2483')
+      || lower.includes('status_code=20003')
+      || lower.includes('please login your account first')
+      || lower.includes("user doesn't login")) {
+    return new PublicError(
+      502,
+      'SESSION_EXPIRED',
+      'TikTok session is missing, expired, or insufficient',
+      false,
+    );
+  }
+  if (lower.includes('captcha') || lower.includes('prove you are human') || lower.includes('verification required')) {
+    return new PublicError(
+      502,
+      'CHALLENGE_REQUIRED',
+      'TikTok requires interactive verification',
+      false,
+    );
+  }
+  return new PublicError(502, 'TIKTOK_REFUSED', 'TikTok refused the request', false);
 }
 
 function errorForException(error: unknown): Response {

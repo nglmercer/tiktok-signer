@@ -539,6 +539,16 @@ impl ConnectService {
                 .tiktok_refusals_total
                 .fetch_add(1, Ordering::Relaxed);
         }
+        if matches!(error, ApiError::SessionExpired) {
+            self.metrics
+                .session_expired_total
+                .fetch_add(1, Ordering::Relaxed);
+        }
+        if matches!(error, ApiError::ChallengeRequired) {
+            self.metrics
+                .challenge_required_total
+                .fetch_add(1, Ordering::Relaxed);
+        }
     }
 }
 

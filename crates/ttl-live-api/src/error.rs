@@ -42,6 +42,10 @@ pub enum ApiError {
     DiscoveryFailed(String),
     #[error("TikTok refused the request: {0}")]
     TikTokRefused(String),
+    #[error("TikTok session is missing, expired, or insufficient")]
+    SessionExpired,
+    #[error("TikTok requires an interactive verification challenge")]
+    ChallengeRequired,
     #[error("signer is unavailable: {0}")]
     SignerUnavailable(String),
     #[error("signing failed: {0}")]
@@ -60,6 +64,8 @@ impl ApiError {
             Self::RateLimited { .. } => "RATE_LIMITED",
             Self::DiscoveryFailed(_) => "DISCOVERY_FAILED",
             Self::TikTokRefused(_) => "TIKTOK_REFUSED",
+            Self::SessionExpired => "SESSION_EXPIRED",
+            Self::ChallengeRequired => "CHALLENGE_REQUIRED",
             Self::SignerUnavailable(_) => "SIGNER_UNAVAILABLE",
             Self::SignFailed(_) => "SIGN_FAILED",
             Self::Internal(_) => "INTERNAL_ERROR",
@@ -73,7 +79,9 @@ impl ApiError {
             Self::AuthenticationRequired | Self::InvalidApiKey => StatusCode::UNAUTHORIZED,
             Self::RateLimited { .. } => StatusCode::TOO_MANY_REQUESTS,
             Self::DiscoveryFailed(_) => StatusCode::BAD_GATEWAY,
-            Self::TikTokRefused(_) => StatusCode::BAD_GATEWAY,
+            Self::TikTokRefused(_) | Self::SessionExpired | Self::ChallengeRequired => {
+                StatusCode::BAD_GATEWAY
+            }
             Self::SignerUnavailable(_) => StatusCode::SERVICE_UNAVAILABLE,
             Self::SignFailed(_) => StatusCode::BAD_GATEWAY,
             Self::Internal(_) => StatusCode::INTERNAL_SERVER_ERROR,
@@ -91,6 +99,8 @@ impl ApiError {
             | Self::AuthenticationRequired
             | Self::InvalidApiKey
             | Self::TikTokRefused(_)
+            | Self::SessionExpired
+            | Self::ChallengeRequired
             | Self::Internal(_) => false,
         }
     }
@@ -119,11 +129,35 @@ impl ApiError {
             // Upstream error strings can contain response bodies, cookies or signed URLs.
             Self::DiscoveryFailed(_) => "TikTok discovery failed".into(),
             Self::TikTokRefused(_) => "TikTok refused the request".into(),
+            Self::SessionExpired => "TikTok session is missing, expired, or insufficient".into(),
+            Self::ChallengeRequired => "TikTok requires interactive verification".into(),
             Self::SignerUnavailable(_) => "Signing service unavailable".into(),
             Self::SignFailed(_) => "Signing failed".into(),
             _ => self.to_string(),
         }
     }
+}
+
+/// Classify only refusal signals observed in this repository. `2483` ("Please login your
+/// account first") appears in the live-search tests, and `20003` ("User doesn't login") is
+/// documented by the transport probes. Verification is classified from explicit challenge text,
+/// never from invented numeric constants; every other code remains an unknown TikTok refusal.
+fn classify_refusal(message: String) -> ApiError {
+    let lower = message.to_ascii_lowercase();
+    if lower.contains("status_code=2483")
+        || lower.contains("status_code=20003")
+        || lower.contains("please login your account first")
+        || lower.contains("user doesn't login")
+    {
+        return ApiError::SessionExpired;
+    }
+    if lower.contains("captcha")
+        || lower.contains("prove you are human")
+        || lower.contains("verification required")
+    {
+        return ApiError::ChallengeRequired;
+    }
+    ApiError::TikTokRefused(message)
 }
 
 impl From<ResolveFailure> for ApiError {
@@ -152,7 +186,7 @@ impl From<ResolveFailure> for ApiError {
             }
             ResolveFailure::Transport(message) => Self::DiscoveryFailed(message),
             ResolveFailure::Decode(message) => Self::DiscoveryFailed(message),
-            ResolveFailure::Refused(message) => Self::TikTokRefused(message),
+            ResolveFailure::Refused(message) => classify_refusal(message),
         }
     }
 }
@@ -160,7 +194,7 @@ impl From<ResolveFailure> for ApiError {
 impl From<SignFailure> for ApiError {
     fn from(error: SignFailure) -> Self {
         match error {
-            SignFailure::Refused(message) => Self::TikTokRefused(message),
+            SignFailure::Refused(message) => classify_refusal(message),
             SignFailure::Unavailable(message) => Self::SignerUnavailable(message),
             SignFailure::Failed(message) => Self::SignFailed(message),
         }
@@ -200,5 +234,32 @@ mod tests {
         let error = ApiError::InvalidUniqueId;
         assert_eq!(error.code(), "INVALID_UNIQUE_ID");
         assert!(!error.retryable());
+    }
+
+    #[test]
+    fn observed_login_refusals_are_session_errors_and_challenges_are_typed() {
+        assert!(matches!(
+            classify_refusal(
+                "TikTok refused the request (status_code=20003): User doesn't login".into()
+            ),
+            ApiError::SessionExpired
+        ));
+        assert!(matches!(
+            classify_refusal(
+                "TikTok refused the request (status_code=2483): Please login your account first"
+                    .into()
+            ),
+            ApiError::SessionExpired
+        ));
+        assert!(matches!(
+            classify_refusal("captcha verification required".into()),
+            ApiError::ChallengeRequired
+        ));
+        assert!(matches!(
+            classify_refusal(
+                "TikTok refused the request (status_code=10011): Request params error".into()
+            ),
+            ApiError::TikTokRefused(_)
+        ));
     }
 }
