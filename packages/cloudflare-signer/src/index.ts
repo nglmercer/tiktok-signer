@@ -48,6 +48,24 @@ interface ConnectTicket {
   relayToken?: string;
 }
 
+interface LiveSearchRoom {
+  uniqueId: string;
+  roomId: string;
+  nickname: string;
+  title: string;
+  viewers: number;
+}
+
+interface LiveSearchCursor {
+  offset: number;
+  searchId: string;
+}
+
+interface LiveSearchPage {
+  rooms: LiveSearchRoom[];
+  next: LiveSearchCursor | null;
+}
+
 type AuthResult =
   | { ok: true; anonymous: boolean; customer: string }
   | { ok: false; response: Response };
@@ -71,6 +89,12 @@ const MAX_JSON_BODY_BYTES = 16 * 1024;
 const RATE_LIMIT_WINDOW_MS = 60_000;
 const RATE_COST_CONNECT = 2;
 const RATE_COST_LIVE = 10;
+const RATE_COST_DISCOVERY = 1;
+const LIVE_SEARCH_OFFSET_MAX = 10_000;
+const LIVE_SEARCH_KEYWORD_MAX = 64;
+const LIVE_SEARCH_KEYWORD_FALLBACK = 'live';
+const LIVE_SEARCH_CACHE_MS = 15_000;
+const MAX_SEARCH_BODY_BYTES = 1024 * 1024;
 const DEFAULT_RELAY_MAX_DURATION_MS = 5 * 60_000;
 const MIN_RELAY_MAX_DURATION_MS = 30_000;
 const MAX_RELAY_MAX_DURATION_MS = 30 * 60_000;
@@ -88,6 +112,7 @@ const guestIdentities = new Map<string, AsyncCacheEntry<SessionIdentity>>();
 const signers = new Map<string, AsyncCacheEntry<CloudflareSigner>>();
 const roomCache = new Map<string, { expires: number; room: RoomLookup }>();
 const giftCache = new Map<string, { expires: number; gifts: unknown[] }>();
+const searchCache = new Map<string, { expires: number; page: LiveSearchPage }>();
 const counters = new Map<string, number>();
 let activeRelayConnections = 0;
 
@@ -142,6 +167,9 @@ async function route(request: Request, env: Env): Promise<Response> {
       }
       if (url.pathname === '/v1/snapshot' && request.method === 'POST') {
         return cors(await snapshot(request, env));
+      }
+      if (url.pathname === '/v1/discovery/channels' && request.method === 'GET') {
+        return cors(await discoveryChannels(request, env));
       }
       if (url.pathname === '/v1/live' && request.method === 'GET') {
         return cors(await live(request, env));
@@ -206,6 +234,273 @@ async function rateLimitResponse(
     return errorResponse(429, 'RATE_LIMITED', 'too many LIVE connection requests from this network', true, RATE_LIMIT_WINDOW_MS);
   }
   return null;
+}
+
+async function discoveryChannels(request: Request, env: Env): Promise<Response> {
+  const limited = await rateLimitResponse(request, env, RATE_COST_DISCOVERY);
+  if (limited) return limited;
+  const auth = authenticate(request, env);
+  if (!auth.ok) return auth.response;
+
+  const url = new URL(request.url);
+  // Mirrors `normalize_live_keyword` in the desktop client: TikTok answers an
+  // empty query with `search_nil_item: empty_query`, so browse falls back to a
+  // generic term, and over-long input truncates rather than erroring.
+  const rawKeyword = (url.searchParams.get('keyword') ?? '').trim();
+  const keyword = [...(rawKeyword || LIVE_SEARCH_KEYWORD_FALLBACK)].slice(0, LIVE_SEARCH_KEYWORD_MAX).join('');
+
+  const rawCursor = url.searchParams.get('cursor');
+  let cursor: LiveSearchCursor | null = null;
+  if (rawCursor !== null && rawCursor !== '') {
+    cursor = parseSearchCursor(rawCursor);
+    if (!cursor) {
+      return errorResponse(400, 'INVALID_CURSOR', 'cursor is not a continuation this service issued', false);
+    }
+  }
+
+  incrementCounter('discovery_channels_requests_total');
+  const page = await withGuestSessionRetry(env, auth.anonymous, 'discovery', (identity) =>
+    cachedLiveSearch(keyword, cursor, identity.cookie));
+  incrementCounter('discovery_channels_success_total');
+  return json({
+    version: 1,
+    rooms: page.rooms,
+    nextCursor: page.next ? formatSearchCursor(page.next) : null,
+  });
+}
+
+// Opaque continuation token: `<offset>:<searchId>`. Not security-sensitive — a
+// forged cursor only makes TikTok answer an empty or refused page — but it is
+// validated so junk never reaches the upstream query string.
+function parseSearchCursor(raw: string): LiveSearchCursor | null {
+  if (raw.length > 300) return null;
+  const separator = raw.indexOf(':');
+  if (separator <= 0) return null;
+  const offset = Number(raw.slice(0, separator));
+  const searchId = raw.slice(separator + 1);
+  if (!Number.isInteger(offset) || offset <= 0 || offset > LIVE_SEARCH_OFFSET_MAX) return null;
+  if (!/^[A-Za-z0-9_-]{1,256}$/.test(searchId)) return null;
+  return { offset, searchId };
+}
+
+function formatSearchCursor(cursor: LiveSearchCursor): string {
+  return `${cursor.offset}:${cursor.searchId}`;
+}
+
+async function cachedLiveSearch(keyword: string, cursor: LiveSearchCursor | null, cookie: string): Promise<LiveSearchPage> {
+  const key = `${keyword.toLowerCase()}::${cursor ? formatSearchCursor(cursor) : 'first'}`;
+  const cached = searchCache.get(key);
+  if (cached && cached.expires > Date.now()) return cached.page;
+  const page = await liveSearch(keyword, cursor, cookie);
+  searchCache.set(key, { page, expires: Date.now() + LIVE_SEARCH_CACHE_MS });
+  if (searchCache.size > 500) searchCache.clear();
+  return page;
+}
+
+/// Browse currently-live rooms. This endpoint is verified to not check a
+/// signature (`crates/ttl-live-discovery`, 2026-08-18 tamper test), so the
+/// worker only proxies it: browsers cannot set the headers TikTok expects,
+/// and TikTok answers no CORS origin.
+async function liveSearch(keyword: string, cursor: LiveSearchCursor | null, cookie: string): Promise<LiveSearchPage> {
+  const response = await fetch(liveSearchUrl(keyword, cursor?.offset ?? 0, cursor?.searchId ?? ''), {
+    headers: {
+      'user-agent': USER_AGENT,
+      referer: 'https://www.tiktok.com/',
+      origin: 'https://www.tiktok.com',
+      ...(cookie ? { cookie } : {}),
+    },
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!response.ok) {
+    throw new PublicError(502, 'DISCOVERY_FAILED', `TikTok live search returned HTTP ${response.status}`, true);
+  }
+  const text = await readBoundedText(response, MAX_SEARCH_BODY_BYTES);
+  let body: unknown;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    throw new PublicError(502, 'DISCOVERY_FAILED', 'TikTok live search returned invalid JSON', true);
+  }
+  return interpretLiveSearchPage(body, cursor);
+}
+
+async function readBoundedText(response: Response, limit: number): Promise<string> {
+  const declared = Number(response.headers.get('content-length') ?? '0');
+  if (declared > limit) {
+    throw new PublicError(502, 'DISCOVERY_FAILED', 'TikTok live search response exceeded the size limit', true);
+  }
+  const reader = response.body?.getReader();
+  if (!reader) {
+    throw new PublicError(502, 'DISCOVERY_FAILED', 'TikTok live search returned no body', true);
+  }
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > limit) {
+      throw new PublicError(502, 'DISCOVERY_FAILED', 'TikTok live search response exceeded the size limit', true);
+    }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(total);
+  let written = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, written);
+    written += chunk.byteLength;
+  }
+  return new TextDecoder().decode(bytes);
+}
+
+// Query shape mirrored from `ttl_live_discovery::live_search_url`: a line-continued
+// or reordered variant is answered by TikTok with a body that carries no data.
+function liveSearchUrl(keyword: string, offset: number, searchId: string): string {
+  const pairs: Array<[string, string]> = [
+    ['aid', '1988'],
+    ['app_language', 'en'],
+    ['app_name', 'tiktok_web'],
+    ['browser_language', 'en-US'],
+    ['browser_name', 'Mozilla'],
+    ['browser_platform', 'Linux x86_64'],
+    ['browser_version', '5.0 (X11)'],
+    ['cookie_enabled', 'true'],
+    ['count', '20'],
+    ['device_platform', 'web_pc'],
+    ['focus_state', 'true'],
+    ['from_page', 'search'],
+    ['history_len', '4'],
+    ['is_fullscreen', 'false'],
+    ['is_page_visible', 'true'],
+    ['keyword', keyword],
+    ['offset', String(offset)],
+    ['os', 'linux'],
+    ['priority_region', ''],
+    ['referer', ''],
+    ['region', 'US'],
+    ['screen_height', '1080'],
+    ['screen_width', '1920'],
+    ['search_id', searchId],
+  ];
+  const query = pairs.map(([name, value]) => `${name}=${percentEncode(value)}`).join('&');
+  return `https://www.tiktok.com/api/search/live/full/?${query}&tz_name=America%2FNew_York&webcast_language=en`;
+}
+
+// Percent-encode UTF-8 bytes, leaving only the unreserved set intact — the exact
+// rule of the Rust implementation, which `encodeURIComponent` does not match
+// (it leaves !'()* unescaped).
+function percentEncode(value: string): string {
+  let out = '';
+  for (const byte of new TextEncoder().encode(value)) {
+    const unreserved = (byte >= 0x41 && byte <= 0x5a) || (byte >= 0x61 && byte <= 0x7a)
+      || (byte >= 0x30 && byte <= 0x39) || byte === 0x2d || byte === 0x5f || byte === 0x2e || byte === 0x7e;
+    out += unreserved ? String.fromCharCode(byte) : `%${byte.toString(16).toUpperCase().padStart(2, '0')}`;
+  }
+  return out;
+}
+
+// Port of `ttl_live_discovery::interpret_live_search_page`: pagination is
+// server-driven — the continuation propagates the server cursor and the first
+// page's impression id, because offset-only repeats are answered with empty pages.
+function interpretLiveSearchPage(body: unknown, previous: LiveSearchCursor | null): LiveSearchPage {
+  if (!isRecord(body)) {
+    throw new PublicError(502, 'DISCOVERY_FAILED', 'TikTok live search returned invalid JSON', true);
+  }
+  let more: boolean;
+  const hasMore = body['has_more'];
+  if (typeof hasMore === 'boolean') {
+    more = hasMore;
+  } else if (typeof hasMore === 'number' && (hasMore === 0 || hasMore === 1)) {
+    more = hasMore === 1;
+  } else if (hasMore === undefined) {
+    // Legacy non-paginated response; no continuation is asserted.
+    more = false;
+  } else {
+    throw new PublicError(502, 'DISCOVERY_FAILED', 'TikTok live search returned an invalid has_more', true);
+  }
+
+  // A terminal continuation may omit data entirely. The exception does not
+  // apply to unstructured first-page bodies or to refusals that omit data.
+  const rooms = previous !== null
+    && body['data'] === undefined
+    && body['status_code'] === 0
+    && hasMore !== undefined
+    && !more
+    ? []
+    : interpretLiveSearch(body);
+
+  let next: LiveSearchCursor | null = null;
+  if (more) {
+    const rawCursor = body['cursor'];
+    const offset = typeof rawCursor === 'number' && Number.isSafeInteger(rawCursor)
+      ? rawCursor
+      : typeof rawCursor === 'string' && /^\d+$/.test(rawCursor)
+        ? Number(rawCursor)
+        : undefined;
+    if (offset === undefined) {
+      throw new PublicError(502, 'DISCOVERY_FAILED', 'TikTok live search continuation is missing its cursor', true);
+    }
+    if (offset <= (previous?.offset ?? 0)) {
+      throw new PublicError(502, 'DISCOVERY_FAILED', 'TikTok live search cursor did not advance', true);
+    }
+    let searchId = previous?.searchId ?? '';
+    if (!searchId) {
+      const logPb = isRecord(body['log_pb']) ? body['log_pb'] : {};
+      const imprId = stringValue(logPb['impr_id']);
+      if (!imprId || imprId.length > 256) {
+        throw new PublicError(502, 'DISCOVERY_FAILED', 'TikTok live search continuation is missing its search id', true);
+      }
+      searchId = imprId;
+    }
+    next = { offset, searchId };
+  }
+  return { rooms, next };
+}
+
+// Parser ported from `ttl_live_discovery::interpret_live_search_value`: each item
+// nests the room as a JSON string under `live_info.raw_data`, and only status 2
+// counts as broadcasting.
+function interpretLiveSearch(body: unknown): LiveSearchRoom[] {
+  if (!isRecord(body)) {
+    throw new PublicError(502, 'DISCOVERY_FAILED', 'TikTok live search returned invalid JSON', true);
+  }
+  // TikTok sometimes answers HTTP 200 with a login/rate-limit refusal in
+  // status_code; do not turn that into an empty list of rooms.
+  const statusCode = numberValue(body.status_code);
+  if (statusCode && statusCode !== 0) {
+    const message = stringValue(body.status_msg) ?? 'request refused';
+    throw classifyRefusal(`status_code=${statusCode}: ${message}`);
+  }
+  if (!Array.isArray(body.data)) {
+    // A declared nil result (`search_nil_info`) is an empty page, not a shape
+    // change: TikTok omits the data array entirely when nothing matched.
+    if (isRecord(body.search_nil_info)) return [];
+    throw new PublicError(502, 'DISCOVERY_FAILED', 'TikTok live search response has no data array', true);
+  }
+  const rooms: LiveSearchRoom[] = [];
+  for (const item of body.data) {
+    if (!isRecord(item) || !isRecord(item['live_info']) || typeof item['live_info']['raw_data'] !== 'string') continue;
+    let room: unknown;
+    try {
+      room = JSON.parse(item['live_info']['raw_data']);
+    } catch {
+      continue;
+    }
+    if (!isRecord(room) || numberValue(room['status']) !== ROOM_STATUS_LIVE) continue;
+    const owner = isRecord(room['owner']) ? room['owner'] : {};
+    const uniqueId = stringValue(owner['display_id']) ?? '';
+    const roomId = idValue(room['id_str']);
+    if (!uniqueId || !roomId || roomId === '0') continue;
+    rooms.push({
+      uniqueId,
+      roomId,
+      nickname: stringValue(owner['nickname']) ?? '',
+      title: stringValue(room['title']) ?? '',
+      viewers: numberValue(room['user_count']) ?? 0,
+    });
+  }
+  rooms.sort((left, right) => right.viewers - left.viewers);
+  return rooms;
 }
 
 async function connect(request: Request, env: Env): Promise<Response> {
