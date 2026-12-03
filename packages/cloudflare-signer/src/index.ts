@@ -15,6 +15,8 @@ export interface Env {
   CF_SIGNER_DEBUG?: string;
   ALLOW_UNAUTHENTICATED?: string;
   TTL_ALLOWED_ORIGINS?: string;
+  RELAY_MAX_DURATION_MS?: string;
+  TTL_RATE_LIMIT?: RateLimit;
 }
 
 interface SessionIdentity {
@@ -61,6 +63,12 @@ const FALLBACK_DEVICE_ID = '7300000000000000001';
 const MAX_UNIQUE_ID_LENGTH = 24;
 const MAX_RELAY_BUFFERED_BYTES = 32 * 1024 * 1024;
 const MAX_JSON_BODY_BYTES = 16 * 1024;
+const RATE_LIMIT_WINDOW_MS = 60_000;
+const RATE_COST_CONNECT = 2;
+const RATE_COST_LIVE = 10;
+const DEFAULT_RELAY_MAX_DURATION_MS = 5 * 60_000;
+const MIN_RELAY_MAX_DURATION_MS = 30_000;
+const MAX_RELAY_MAX_DURATION_MS = 30 * 60_000;
 
 interface AsyncCacheEntry<T> {
   started: number;
@@ -174,7 +182,29 @@ async function readJsonBody(request: Request): Promise<unknown> {
   }
 }
 
+async function rateLimitResponse(
+  request: Request,
+  env: Env,
+  delta: number,
+): Promise<Response | null> {
+  const limiter = env.TTL_RATE_LIMIT;
+  if (!limiter) return null;
+  const ip = request.headers.get('cf-connecting-ip')?.trim() || 'unknown';
+  let outcome: RateLimitOutcome;
+  try {
+    outcome = await limiter.limit({ key: `live-demo:${ip}`, delta });
+  } catch {
+    return errorResponse(503, 'RATE_LIMIT_UNAVAILABLE', 'rate limiting is temporarily unavailable', true, RATE_LIMIT_WINDOW_MS);
+  }
+  if (!outcome.success) {
+    return errorResponse(429, 'RATE_LIMITED', 'too many LIVE connection requests from this network', true, RATE_LIMIT_WINDOW_MS);
+  }
+  return null;
+}
+
 async function connect(request: Request, env: Env): Promise<Response> {
+  const limited = await rateLimitResponse(request, env, RATE_COST_CONNECT);
+  if (limited) return limited;
   const auth = authenticate(request, env);
   if (!auth.ok) return auth.response;
 
@@ -191,6 +221,8 @@ async function connect(request: Request, env: Env): Promise<Response> {
 }
 
 async function snapshot(request: Request, env: Env): Promise<Response> {
+  const limited = await rateLimitResponse(request, env, RATE_COST_CONNECT);
+  if (limited) return limited;
   const auth = authenticate(request, env);
   if (!auth.ok) return auth.response;
 
@@ -324,6 +356,10 @@ async function live(request: Request, env: Env): Promise<Response> {
     return errorResponse(400, 'INVALID_UNIQUE_ID', 'uniqueId must be a valid TikTok username', false);
   }
 
+  const upgrade = isWebSocketUpgrade(request);
+  const limited = await rateLimitResponse(request, env, upgrade ? RATE_COST_LIVE : RATE_COST_CONNECT);
+  if (limited) return limited;
+
   const auth = authenticate(
     request,
     env,
@@ -340,7 +376,7 @@ async function live(request: Request, env: Env): Promise<Response> {
   if (!ticket.connection || !ticket.roomId) {
     throw new PublicError(500, 'INTERNAL_ERROR', 'live ticket is missing its descriptor', false);
   }
-  if (!isWebSocketUpgrade(request)) {
+  if (!upgrade) {
     return errorResponse(426, 'UPGRADE_REQUIRED', 'GET /v1/live needs a WebSocket client', false);
   }
 
@@ -351,7 +387,7 @@ async function live(request: Request, env: Env): Promise<Response> {
   browser.binaryType = 'arraybuffer';
   activeRelayConnections += 1;
   incrementCounter('live_upgrade_success_total');
-  pipeRelay(browser, tiktok);
+  pipeRelay(browser, tiktok, relayMaxDurationMs(env));
   return new Response(null, { status: 101, webSocket: pair[0] });
 }
 
@@ -392,13 +428,21 @@ async function dialTikTok(descriptor: ConnectionDescriptor): Promise<WebSocket> 
   return socket;
 }
 
-function pipeRelay(browser: WebSocket, tiktok: WebSocket): void {
+function relayMaxDurationMs(env: Env): number {
+  const configured = Number(env.RELAY_MAX_DURATION_MS ?? '');
+  if (!Number.isFinite(configured) || configured <= 0) return DEFAULT_RELAY_MAX_DURATION_MS;
+  return Math.max(MIN_RELAY_MAX_DURATION_MS, Math.min(MAX_RELAY_MAX_DURATION_MS, Math.floor(configured)));
+}
+
+function pipeRelay(browser: WebSocket, tiktok: WebSocket, maxDurationMs: number): void {
   let closing = false;
+  const maxDurationTimer = setTimeout(() => closeBoth(1001, 'relay time limit'), maxDurationMs);
   const closeBoth = (code: number, reason: string) => {
     if (closing) return;
     closing = true;
     activeRelayConnections = Math.max(0, activeRelayConnections - 1);
     incrementCounter('relay_connections_closed_total');
+    clearTimeout(maxDurationTimer);
     for (const socket of [browser, tiktok]) {
       try { socket.close(code, reason); } catch { /* Already closed. */ }
     }
