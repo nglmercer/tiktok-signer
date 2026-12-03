@@ -45,6 +45,15 @@ interface ConnectTicket {
   connection?: ConnectionDescriptor;
 }
 
+interface SnapshotTicket {
+  version: 1;
+  uniqueId: string;
+  roomId?: string;
+  status: 'live' | 'offline';
+  roomInfo?: unknown;
+  gifts?: unknown[];
+}
+
 const GUEST_BOOTSTRAP_URL = 'https://www.tiktok.com/live';
 const TIKTOK_ORIGIN = 'https://www.tiktok.com';
 const ROOM_STATUS_LIVE = 2;
@@ -63,6 +72,7 @@ const PENDING_SIGNER_MS = 25_000;
 const guestIdentities = new Map<string, AsyncCacheEntry<SessionIdentity>>();
 const signers = new Map<string, AsyncCacheEntry<CloudflareSigner>>();
 const roomCache = new Map<string, { expires: number; room: RoomLookup }>();
+const giftCache = new Map<string, { expires: number; gifts: unknown[] }>();
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
@@ -100,6 +110,9 @@ async function route(request: Request, env: Env): Promise<Response> {
       if (url.pathname === '/v1/connect' && request.method === 'POST') {
         return cors(await connect(request, env));
       }
+      if (url.pathname === '/v1/snapshot' && request.method === 'POST') {
+        return cors(await snapshot(request, env));
+      }
       if (url.pathname === '/v1/live' && request.method === 'GET') {
         return cors(await live(request, env));
       }
@@ -128,6 +141,51 @@ async function connect(request: Request, env: Env): Promise<Response> {
   }
 
   return json(await connectTicket(uniqueId, env, auth.anonymous));
+}
+
+async function snapshot(request: Request, env: Env): Promise<Response> {
+  const auth = authenticate(request, env);
+  if (!auth.ok) return auth.response;
+
+  let input: unknown;
+  try {
+    input = await request.json();
+  } catch {
+    return errorResponse(400, 'INVALID_UNIQUE_ID', 'uniqueId must be a valid TikTok username', false);
+  }
+  const uniqueId = normalizeUniqueId(isRecord(input) ? input.uniqueId : undefined);
+  if (!uniqueId) {
+    return errorResponse(400, 'INVALID_UNIQUE_ID', 'uniqueId must be a valid TikTok username', false);
+  }
+  return json(await snapshotTicket(uniqueId, env, auth.anonymous));
+}
+
+async function snapshotTicket(uniqueId: string, env: Env, anonymous: boolean): Promise<SnapshotTicket> {
+  const identity = await sessionIdentity(env);
+  if (anonymous && identity.authenticated) {
+    throw new PublicError(
+      500,
+      'INTERNAL_ERROR',
+      'unauthenticated snapshot access cannot use an authenticated TikTok session',
+      false,
+    );
+  }
+  const room = await cachedRoomLookup(uniqueId, identity.cookie);
+  if (!room.isLive) {
+    return { version: 1, uniqueId, status: 'offline' };
+  }
+  const roomInfo = await fetchRoomInfo(room.roomId, identity.cookie);
+  if (numberValue((roomInfo as Record<string, unknown>).status) !== ROOM_STATUS_LIVE) {
+    return { version: 1, uniqueId, roomId: room.roomId, status: 'offline' };
+  }
+  return {
+    version: 1,
+    uniqueId,
+    roomId: room.roomId,
+    status: 'live',
+    roomInfo,
+    gifts: await cachedGiftList(room.roomId, identity.cookie),
+  };
 }
 
 async function connectTicket(uniqueId: string, env: Env, anonymous: boolean): Promise<ConnectTicket> {
@@ -475,6 +533,100 @@ async function roomLookup(uniqueId: string, cookie: string): Promise<RoomLookup>
     status,
     isLive: status === ROOM_STATUS_LIVE && roomId !== '' && roomId !== '0',
   };
+}
+
+function webcastUrl(path: string, roomId: string): string {
+  return `https://webcast.tiktok.com/webcast/${path}/?aid=1988&app_language=en&device_platform=web&room_id=${encodeURIComponent(roomId)}`;
+}
+
+async function fetchWebcastJson(path: string, roomId: string, cookie: string): Promise<Record<string, unknown>> {
+  const response = await fetch(webcastUrl(path, roomId), {
+    headers: {
+      'user-agent': USER_AGENT,
+      referer: 'https://www.tiktok.com/',
+      origin: 'https://www.tiktok.com',
+      ...(cookie ? { cookie } : {}),
+    },
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!response.ok) {
+    throw new PublicError(502, 'DISCOVERY_FAILED', `TikTok ${path} returned HTTP ${response.status}`, true);
+  }
+  let body: unknown;
+  try {
+    body = await response.json();
+  } catch {
+    throw new PublicError(502, 'DISCOVERY_FAILED', `TikTok ${path} returned invalid JSON`, true);
+  }
+  if (!isRecord(body) || body.status_code !== 0) {
+    throw new PublicError(502, 'TIKTOK_REFUSED', `TikTok refused ${path}`, false);
+  }
+  return body;
+}
+
+async function fetchRoomInfo(roomId: string, cookie: string): Promise<unknown> {
+  const body = await fetchWebcastJson('room/info', roomId, cookie);
+  if (!isRecord(body.data)) {
+    throw new PublicError(502, 'DISCOVERY_FAILED', 'TikTok room/info response had no data', true);
+  }
+  const data = body.data;
+  const stats = isRecord(data.stats) ? data.stats : {};
+  const owner = isRecord(data.owner) ? data.owner : {};
+  const follow = isRecord(owner.follow_info) ? owner.follow_info : {};
+  return {
+    roomId: idValue(data.id_str) || roomId,
+    title: stringValue(data.title) ?? '',
+    status: numberValue(data.status) ?? 0,
+    createTime: numberValue(data.create_time) ?? 0,
+    viewerCount: numberValue(data.user_count) ?? 0,
+    totalViewers: numberValue(stats.total_user) ?? 0,
+    likeCount: numberValue(stats.like_count) ?? 0,
+    commentCount: numberValue(stats.comment_count) ?? 0,
+    shareCount: numberValue(stats.share_count) ?? 0,
+    followCount: numberValue(stats.follow_count) ?? 0,
+    coverUrl: firstUrl(data.cover),
+    shareUrl: stringValue(data.share_url) ?? '',
+    owner: {
+      id: idValue(owner.id_str),
+      uniqueId: stringValue(owner.display_id) ?? '',
+      nickname: stringValue(owner.nickname) ?? '',
+      secUid: stringValue(owner.sec_uid) ?? '',
+      avatarUrl: firstUrl(owner.avatar_thumb),
+      followerCount: numberValue(follow.follower_count) ?? 0,
+      followingCount: numberValue(follow.following_count) ?? 0,
+    },
+  };
+}
+
+async function cachedGiftList(roomId: string, cookie: string): Promise<unknown[]> {
+  const cached = giftCache.get(roomId);
+  if (cached && cached.expires > Date.now()) return cached.gifts;
+  const body = await fetchWebcastJson('gift/list', roomId, cookie);
+  const data = isRecord(body.data) ? body.data : {};
+  const rawGifts = Array.isArray(data.gifts) ? data.gifts : [];
+  const gifts = rawGifts.map((gift) => {
+    const item = isRecord(gift) ? gift : {};
+    return {
+      id: numberValue(item.id) ?? 0,
+      name: stringValue(item.name) ?? '',
+      describe: stringValue(item.describe) ?? '',
+      diamondCount: numberValue(item.diamond_count) ?? 0,
+      combo: item.combo === true,
+      giftType: numberValue(item.type) ?? 0,
+      iconUrl: firstUrl(item.icon),
+    };
+  });
+  giftCache.set(roomId, { gifts, expires: Date.now() + 10 * 60_000 });
+  if (giftCache.size > 8) {
+    const oldest = giftCache.keys().next().value;
+    if (oldest) giftCache.delete(oldest);
+  }
+  return gifts;
+}
+
+function firstUrl(value: unknown): string {
+  if (!isRecord(value) || !Array.isArray(value.url_list)) return '';
+  return typeof value.url_list[0] === 'string' ? value.url_list[0] : '';
 }
 
 async function signerFor(cookie: string): Promise<CloudflareSigner> {
