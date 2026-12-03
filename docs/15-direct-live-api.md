@@ -84,3 +84,8 @@ the page still owns the protocol (enter-room, heartbeats, ACKs, decode). Offline
 answer the relay with the same JSON contract as `/v1/connect`, so no socket is opened for
 them. Set TTL_ALLOWED_ORIGINS=http://localhost:3000 before starting the broker to permit the check page. Browser requests from other origins are rejected by default; it
 binds loopback by default and should not be exposed publicly with those headers.
+
+The same page can use the Cloudflare Worker implementation of `/v1/connect` and `/v1/live`
+by passing the Worker URL in the page query string, for example
+`?uniqueId=@creator&apiUrl=https%3A%2F%2Fworker.example.workers.dev`. The rest of this
+document describes the Rust broker contract shared by both implementations.

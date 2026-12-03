@@ -1,13 +1,14 @@
-// Browser TikTok LIVE check page (console logs only), web + Rust only.
+// Browser TikTok LIVE check page (console logs only), web + relay only.
 //
 // This module runs in the browser, bundled on demand by Bun's dev server. The
-// only backend is the Rust broker: the page fetches a ticket from
-// `POST /v1/connect`, then opens the broker's WebSocket relay at
-// `GET /v1/live?uniqueId=` (same host, `ws(s)://` scheme). A page socket cannot
-// set the Cookie/User-Agent headers TikTok demands, so the broker dials TikTok
-// with the ticket headers and pipes raw frames both ways — the page still owns
-// the whole protocol (enter-room, heartbeats, ACKs, decode) and only needs the
-// relay as a header-capable dialer. No Bun/Node server is involved.
+// backend is whichever ticket/relay service `apiUrl` points at: the Rust broker
+// or the Cloudflare Worker. The page fetches a ticket from `POST /v1/connect`,
+// then opens the service's WebSocket relay at `GET /v1/live?uniqueId=` (same
+// host, `ws(s)://` scheme). A page socket cannot set the Cookie/User-Agent
+// headers TikTok demands, so the service dials TikTok with the ticket headers
+// and pipes raw frames both ways — the page still owns the whole protocol
+// (enter-room, heartbeats, ACKs, decode) and only needs the relay as a
+// header-capable dialer. No Bun/Node application server is involved.
 //
 // It deliberately imports only browser-safe modules: @bufbuild/protobuf,
 // the generated protobuf schemas, and the pure event normaliser. It must NOT
@@ -25,8 +26,11 @@
 //   http://localhost:3000/?uniqueId=@creator
 //
 // The `--console` flag mirrors every browser console.log/error into the
-// terminal. The Rust broker must already be running:
+// terminal. With the default local `apiUrl`, the Rust broker must already be
+// running:
 //   cargo run -p ttl-live-api -- --bundle ./webmssdk.js
+// To use a Cloudflare Worker instead, pass its URL as `apiUrl` in the page
+// query string.
 
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { decodeEvent } from "../../packages/tiktok-live/src/events.js";
