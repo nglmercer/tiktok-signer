@@ -1,0 +1,17 @@
+[package]
+name = "ttl-host-wry"
+description = "Wry browser host worker for agnostic TikTok session reads."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "ttl-host-wry"
+path = "src/main.rs"
+
+[dependencies]
+serde_json = { workspace = true }
+tao = "0.37"
+wry = "0.57"

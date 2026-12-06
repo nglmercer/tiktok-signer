@@ -439,6 +439,15 @@ printf 'sessionid=...; sessionid_ss=...; sid_tt=...; ttwid=...' \
 transport today. The Node package can listen anonymously using its automatic guest bootstrap; the
 headless Rust server has not yet been given that HTTP cookie-jar flow.
 
+
+## Optional read-only session daemon
+
+Applications that need read-only public TikTok web data without embedding a browser can use
+`ttl-sessiond`, an isolated localhost-first session API backed by the separate `ttl-host-wry`
+browser process. This optional layer is independent of the browserless LIVE signer. It exposes
+normalized public comments and typed login/challenge errors, never cookies, passwords, signing
+material, or arbitrary JavaScript execution. See [21 — Agnostic session API](docs/21-session-api.md).
+
 ## Usage
 
 ```sh
@@ -494,6 +503,7 @@ variables, and sessions in production.
 | [13 — Embedded runtime](docs/13-embedded-runtime.md) | Which JS engine can run the signer in-process, measured |
 | [17 — Performance audit](docs/17-performance-audit.md) | Verified issues, regression checks and benchmark measurements |
 | [18 — Resource configuration](docs/18-live-resource-configuration.md) | Queue capacities, overload behavior, callback ownership and metrics |
+| [21 — Agnostic session API](docs/21-session-api.md) | Browser-backed read-only session service, host contract, and security boundaries |
 
 ## Summary
 

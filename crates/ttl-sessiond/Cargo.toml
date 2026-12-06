@@ -1,0 +1,26 @@
+[package]
+name = "ttl-sessiond"
+description = "Host-agnostic TikTok session daemon for read-only browser-backed APIs."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "ttl-sessiond"
+path = "src/main.rs"
+
+[dependencies]
+ttl-session-core = { workspace = true }
+axum = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true, features = ["net", "process", "signal"] }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+url = "2"
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }
