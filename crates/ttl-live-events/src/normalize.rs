@@ -29,7 +29,10 @@ fn count(value: impl Into<i64>) -> u64 {
 
 pub(crate) fn chat(payload: &[u8]) -> Result<LiveEvent, prost::DecodeError> {
     let message = WebcastChatMessage::decode(payload)?;
-    let user = EventUser::normalize(message.user.as_ref());
+    let user = EventUser::normalize_with_identity(
+        message.user.as_ref(),
+        message.user_identity.as_ref(),
+    );
     let comment = message.content;
     // Move each emote out of the decoded message instead of cloning it: the
     // decoded message is dropped at the end of this function, so there is
@@ -49,7 +52,10 @@ pub(crate) fn chat(payload: &[u8]) -> Result<LiveEvent, prost::DecodeError> {
 
 pub(crate) fn emote_chat(payload: &[u8]) -> Result<LiveEvent, prost::DecodeError> {
     let message = WebcastEmoteChatMessage::decode(payload)?;
-    let user = EventUser::normalize(message.user.as_ref());
+    let user = EventUser::normalize_with_identity(
+        message.user.as_ref(),
+        message.user_identity.as_ref(),
+    );
     // Standalone emotes carry no `EmoteWithIndex`, so there is no index.
     let emotes = collect_emotes(
         message
@@ -169,7 +175,10 @@ pub(crate) fn gift(payload: &[u8]) -> Result<LiveEvent, prost::DecodeError> {
     // so name and diamond count fall back to empty rather than failing.
     let detail = message.gift.as_ref();
     Ok(LiveEvent::Gift(GiftEvent {
-        user: EventUser::normalize(message.user.as_ref()),
+        user: EventUser::normalize_with_identity(
+            message.user.as_ref(),
+            message.user_identity.as_ref(),
+        ),
         gift_id: count(message.gift_id),
         gift_name: detail.map(|gift| gift.name.clone()).unwrap_or_default(),
         diamond_count: detail.map(|gift| count(gift.diamond_count)).unwrap_or(0),
