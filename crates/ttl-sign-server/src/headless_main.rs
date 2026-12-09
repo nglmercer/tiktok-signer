@@ -14,8 +14,8 @@
 //!
 //! Identity: an account session when `TTL_SESSION_FILE` (else
 //! `$XDG_CONFIG_HOME/ttl-signer/session`) contains a `sessionid`, otherwise
-//! a TikTok **guest** bootstrap (`GET /live` → `ttwid` jar), refreshed by
-//! restarting the server. Set `TTL_API_KEY` to require
+//! a TikTok **guest** bootstrap (`GET /live` → `ttwid` jar), refreshed periodically
+//! (`TTL_GUEST_REFRESH_MINUTES`, default 30; 0 disables). Set `TTL_API_KEY` to require
 //! `Authorization: Bearer …` on the signing routes when the bind address
 //! is reachable by anyone else.
 
@@ -24,7 +24,10 @@ use std::path::PathBuf;
 use anyhow::{Context, Result};
 use tracing::{info, warn};
 use ttl_live_discovery::UrlSigner;
-use ttl_sign_core::{CookieJar, DevicePreset, LocationPreset, Preset, ScreenPreset};
+use ttl_sign_core::{
+    BackendFuture, ClientIdentity, CookieJar, DevicePreset, LocationPreset, Preset, ScreenPreset,
+    SignerBackend, TransportRequest,
+};
 use ttl_sign_embedded::{EmbeddedSigner, Profile};
 use ttl_sign_headless::{HeadlessBackend, HeadlessConfig, TRANSPORT_PRODUCT};
 use ttl_sign_server::{router, AppState};
@@ -85,17 +88,15 @@ async fn main() -> Result<()> {
     // to choose at runtime and no `node` on the host.
     let source = std::fs::read_to_string(&bundle)
         .with_context(|| format!("could not read the signing bundle at {bundle}"))?;
-    let profile = Profile {
-        user_agent: Some(preset.user_agent()),
-        cookie: Some(session.to_cookie_string()),
-        ..Profile::default()
-    };
-    let signer: Box<dyn UrlSigner> = Box::new(
-        EmbeddedSigner::with_product(source, profile, TRANSPORT_PRODUCT)
-            .context("could not start the embedded signer")?,
-    );
-    let backend = HeadlessBackend::new(HeadlessConfig::new(preset, session), signer)
+    let initial = build_backend(&source, &preset, session)
         .context("could not build the headless backend")?;
+    let refreshing = RefreshingBackend {
+        current: std::sync::Arc::new(std::sync::RwLock::new(initial)),
+    };
+    if mode == "guest" {
+        refreshing.spawn_guest_refresh(source, preset.clone());
+    }
+    let backend = refreshing;
 
     let api_key = std::env::var("TTL_API_KEY")
         .ok()
@@ -125,6 +126,94 @@ async fn main() -> Result<()> {
         })
         .await
         .context("server error")
+}
+
+/// Builds one headless backend over a fresh embedded signer for `jar`.
+fn build_backend(
+    source: &str,
+    preset: &Preset,
+    jar: CookieJar,
+) -> Result<std::sync::Arc<HeadlessBackend>> {
+    let profile = Profile {
+        user_agent: Some(preset.user_agent()),
+        cookie: Some(jar.to_cookie_string()),
+        ..Profile::default()
+    };
+    let signer: Box<dyn UrlSigner> = Box::new(
+        EmbeddedSigner::with_product(source.to_owned(), profile, TRANSPORT_PRODUCT)
+            .context("could not start the embedded signer")?,
+    );
+    Ok(std::sync::Arc::new(
+        HeadlessBackend::new(HeadlessConfig::new(preset.clone(), jar), signer)
+            .context("could not build the headless backend")?,
+    ))
+}
+
+/// Backend handle whose inner signer can be swapped when the guest
+/// identity is refreshed. Account mode never spawns the refresh loop.
+struct RefreshingBackend {
+    current: std::sync::Arc<std::sync::RwLock<std::sync::Arc<HeadlessBackend>>>,
+}
+
+impl RefreshingBackend {
+    fn spawn_guest_refresh(&self, source: String, preset: Preset) {
+        let minutes: u64 = std::env::var("TTL_GUEST_REFRESH_MINUTES")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(30);
+        if minutes == 0 {
+            info!("guest refresh disabled (TTL_GUEST_REFRESH_MINUTES=0)");
+            return;
+        }
+        let current = self.current.clone();
+        tokio::spawn(async move {
+            let mut ticker = tokio::time::interval(std::time::Duration::from_secs(minutes * 60));
+            // The first tick fires immediately; skip it so startup is not
+            // followed by a redundant rebuild.
+            ticker.tick().await;
+            loop {
+                ticker.tick().await;
+                let refreshed = async {
+                    let jar = bootstrap_guest(&preset.user_agent()).await?;
+                    let source = source.clone();
+                    let preset = preset.clone();
+                    tokio::task::spawn_blocking(move || build_backend(&source, &preset, jar))
+                        .await
+                        .map_err(|e| anyhow::anyhow!("guest refresh task failed: {e}"))?
+                }
+                .await;
+                match refreshed {
+                    Ok(fresh) => {
+                        if let Ok(mut slot) = current.write() {
+                            *slot = fresh;
+                        }
+                        info!("guest identity refreshed");
+                    }
+                    Err(error) => {
+                        warn!(%error, "guest refresh failed; keeping the current identity");
+                    }
+                }
+            }
+        });
+    }
+}
+
+impl SignerBackend for RefreshingBackend {
+    fn transport(&self, request: TransportRequest) -> BackendFuture<'_> {
+        let current = self
+            .current
+            .read()
+            .map(|slot| slot.clone())
+            .unwrap_or_else(|poisoned| poisoned.into_inner().clone());
+        Box::pin(async move { current.transport(request).await })
+    }
+
+    fn identity(&self) -> ClientIdentity {
+        self.current
+            .read()
+            .map(|slot| slot.identity())
+            .unwrap_or_else(|poisoned| poisoned.into_inner().identity())
+    }
 }
 
 /// TikTok guest identity bootstrap: `GET /live` mints `ttwid` and companion
