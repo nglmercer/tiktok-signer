@@ -34,6 +34,10 @@ const X_REQUEST_ID: &str = "X-Request-Id";
 
 pub struct AppState {
     backend: Arc<dyn SignerBackend>,
+    /// Optional shared bearer key (`TTL_API_KEY`). When set, the webcast
+    /// signing routes require `Authorization: Bearer <key>`; `/healthz`
+    /// stays open for probes. Unset preserves the loopback-trusted default.
+    api_key: Option<String>,
     /// Allowed concurrent signatures. Queuing makes signatures expire, so requests above
     /// this limit receive 429.
     slots: tokio::sync::Semaphore,
@@ -46,8 +50,17 @@ pub struct AppState {
 
 impl AppState {
     pub fn new(backend: impl SignerBackend + 'static, max_concurrent: usize) -> Arc<Self> {
+        Self::new_with_api_key(backend, max_concurrent, None)
+    }
+
+    pub fn new_with_api_key(
+        backend: impl SignerBackend + 'static,
+        max_concurrent: usize,
+        api_key: Option<String>,
+    ) -> Arc<Self> {
         Arc::new(Self {
             backend: Arc::new(backend),
+            api_key: api_key.filter(|key| !key.is_empty()),
             slots: tokio::sync::Semaphore::new(max_concurrent),
             max_concurrent,
             started: Instant::now(),
@@ -59,14 +72,54 @@ impl AppState {
 }
 
 pub fn router(state: Arc<AppState>) -> Router {
-    Router::new()
+    let webcast = Router::new()
         .route("/webcast/fetch", get(webcast_fetch))
         // Shape `tiktok-live-connector` (Node) asks for. It expects the same protobuf body
         // as the Python client, but takes the room from the path and reads `x-room-id` off
         // the response, so the two clients differ only in routing.
         .route("/webcast/rooms/{room_id}/connect", get(webcast_connect))
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            require_api_key,
+        ));
+    Router::new()
+        .merge(webcast)
         .route("/healthz", get(healthz))
         .with_state(state)
+}
+
+/// Bearer gate for the signing routes. No key configured means the
+/// historical loopback-trusted deployment shape; a configured key is
+/// compared in constant time and never logged.
+async fn require_api_key(
+    State(state): State<Arc<AppState>>,
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Response {
+    let Some(expected) = state.api_key.as_deref() else {
+        return next.run(request).await;
+    };
+    let presented = request
+        .headers()
+        .get(axum::http::header::AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.strip_prefix("Bearer "))
+        .map(str::trim);
+    let valid = presented.is_some_and(|candidate| {
+        candidate.len() == expected.len()
+            && candidate
+                .bytes()
+                .zip(expected.bytes())
+                .fold(0u8, |acc, (a, b)| acc | (a ^ b))
+                == 0
+    });
+    if valid {
+        next.run(request).await
+    } else {
+        let mut response = Json(json!({"message": "authentication required"})).into_response();
+        *response.status_mut() = StatusCode::UNAUTHORIZED;
+        response
+    }
 }
 
 /// Parameters sent by clients. Most are ignored: browser parameters are
@@ -288,6 +341,68 @@ mod tests {
         );
         assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
         assert_eq!(response.headers().get(X_REQUEST_ID).unwrap(), "7");
+    }
+
+    #[tokio::test]
+    async fn api_key_gate_rejects_missing_and_wrong_keys_but_allows_correct() {
+        let protobuf = vec![0x12, 0x03, b'a', b'b', b'c'];
+        let outcome = SignOutcome::Ok(SignedFetch {
+            protobuf,
+            cookies: CookieJar::parse("msToken=fixture-token"),
+            user_agent: USER_AGENT.into(),
+            signed_url: "wss://fixture.invalid/webcast".into(),
+        });
+        let state = AppState::new_with_api_key(
+            MockBackend::new(ClientIdentity::new(USER_AGENT)).with_response(ROOM, outcome),
+            1,
+            Some("s3cret-key".into()),
+        );
+        let app = router(state);
+        let uri = format!("/webcast/rooms/{ROOM}/connect");
+
+        let denied = app
+            .clone()
+            .oneshot(Request::builder().uri(&uri).body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(denied.status(), StatusCode::UNAUTHORIZED);
+
+        let wrong = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(&uri)
+                    .header("authorization", "Bearer wrong-key!")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(wrong.status(), StatusCode::UNAUTHORIZED);
+
+        let allowed = app
+            .oneshot(
+                Request::builder()
+                    .uri(&uri)
+                    .header("authorization", "Bearer s3cret-key")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(allowed.status(), StatusCode::OK);
+
+        // /healthz stays open for probes even with a key configured.
+        let state = AppState::new_with_api_key(
+            MockBackend::new(ClientIdentity::new(USER_AGENT)),
+            1,
+            Some("s3cret-key".into()),
+        );
+        let health = router(state)
+            .oneshot(Request::builder().uri("/healthz").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(health.status(), StatusCode::OK);
     }
 
     #[tokio::test]
