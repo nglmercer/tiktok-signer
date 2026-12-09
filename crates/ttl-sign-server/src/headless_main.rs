@@ -88,8 +88,8 @@ async fn main() -> Result<()> {
     // to choose at runtime and no `node` on the host.
     let source = std::fs::read_to_string(&bundle)
         .with_context(|| format!("could not read the signing bundle at {bundle}"))?;
-    let initial = build_backend(&source, &preset, session)
-        .context("could not build the headless backend")?;
+    let initial =
+        build_backend(&source, &preset, session).context("could not build the headless backend")?;
     let refreshing = RefreshingBackend {
         current: std::sync::Arc::new(std::sync::RwLock::new(initial)),
     };
