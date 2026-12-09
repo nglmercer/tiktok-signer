@@ -387,5 +387,8 @@ fn describe(event: &LiveEvent) -> (&'static str, Option<String>) {
         LiveEvent::Social(_) => ("social", None),
         LiveEvent::RoomUser(room) => ("room_user", Some(format!("{} viewers", room.total))),
         LiveEvent::Unknown { .. } => ("unknown", None),
+        // The example only summarises the high-frequency kinds; every other
+        // normalized variant collapses into its method label.
+        other => (other.method(), None),
     }
 }

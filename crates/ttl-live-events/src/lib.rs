@@ -25,6 +25,7 @@
 //! # }
 //! ```
 
+pub mod control;
 mod diagnostics;
 pub mod dynamic;
 pub use diagnostics::{
@@ -35,11 +36,15 @@ mod normalize;
 pub mod social;
 mod user;
 
+pub use control::{ControlClassification, ControlConfidence, ControlEvidence, ControlKind};
 pub use dynamic::{decode_webcast_message, SchemaField, SchemaMessage, SchemaObject, SchemaValue};
 pub use event::{
-    ChatEvent, DecodedEvent, EmoteChatEvent, EventBatch, EventEnvelope, EventSupport, GiftEvent,
-    JsonMode, LikeEvent, LiveEmote, LiveEvent, MemberEvent, RawEvent, RoomUserEvent, SocialEvent,
-    TopViewer, MAX_EMOTES_PER_EVENT, MAX_EMOTE_ID_LENGTH, MAX_EMOTE_URL_LENGTH,
+    BannerEvent, ChatEvent, ControlEvent, DecodedEvent, EmoteChatEvent, EnvelopeEvent, EventBatch,
+    EventEnvelope, EventSupport, GiftEvent, GoalPinInfo, GoalSubGoal, GoalUpdateEvent, JsonMode,
+    LikeEvent, LinkMicEvent, LiveEmote, LiveEvent, MemberEvent, QuestionEvent, RawEvent, RoomEvent,
+    RoomPinEvent, RoomUserEvent, SocialEvent, SubscribeEvent, TopViewer, MAX_EMOTES_PER_EVENT,
+    MAX_EMOTE_ID_LENGTH, MAX_EMOTE_URL_LENGTH, MAX_GOAL_SUB_GOALS_PER_EVENT,
+    MAX_LINKED_USERS_PER_EVENT, MAX_TEXT_PIECES_PER_TEXT,
 };
 pub use social::{SocialClassification, SocialConfidence, SocialEvidence, SocialKind};
 pub use ttl_live_proto::UPSTREAM_COMMIT as SCHEMA_UPSTREAM_COMMIT;
@@ -57,6 +62,15 @@ pub mod method {
     pub const MEMBER: &str = "WebcastMemberMessage";
     pub const SOCIAL: &str = "WebcastSocialMessage";
     pub const ROOM_USER: &str = "WebcastRoomUserSeqMessage";
+    pub const SUBSCRIBE: &str = "WebcastSubNotifyMessage";
+    pub const ENVELOPE: &str = "WebcastEnvelopeMessage";
+    pub const CONTROL: &str = "WebcastControlMessage";
+    pub const QUESTION: &str = "WebcastQuestionNewMessage";
+    pub const ROOM_PIN: &str = "WebcastRoomPinMessage";
+    pub const ROOM: &str = "WebcastRoomMessage";
+    pub const IN_ROOM_BANNER: &str = "WebcastInRoomBannerMessage";
+    pub const GOAL_UPDATE: &str = "WebcastGoalUpdateMessage";
+    pub const LINK_MIC: &str = "WebcastLinkMicMethod";
 }
 
 /// Errors from decoding a batch.
@@ -265,6 +279,15 @@ fn normalize_payload(
         method::MEMBER => normalize::member(payload).map(Some),
         method::SOCIAL => normalize::social(payload).map(Some),
         method::ROOM_USER => normalize::room_user(payload).map(Some),
+        method::SUBSCRIBE => normalize::subscribe(payload).map(Some),
+        method::ENVELOPE => normalize::envelope(payload).map(Some),
+        method::CONTROL => normalize::control(payload).map(Some),
+        method::QUESTION => normalize::question(payload).map(Some),
+        method::ROOM_PIN => normalize::room_pin(payload).map(Some),
+        method::ROOM => normalize::room(payload).map(Some),
+        method::IN_ROOM_BANNER => normalize::banner(payload).map(Some),
+        method::GOAL_UPDATE => normalize::goal_update(payload).map(Some),
+        method::LINK_MIC => normalize::link_mic(payload).map(Some),
         _ => Ok(None),
     }
 }

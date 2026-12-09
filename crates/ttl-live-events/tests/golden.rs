@@ -133,6 +133,9 @@ fn golden_json(event: &LiveEvent) -> Value {
             "anonymous": room.anonymous.to_string(),
         }),
         LiveEvent::Unknown { method, .. } => json!({ "type": "unknown", "method": method }),
+        // Newer normalised variants have no Node golden yet; report them by
+        // method so this helper stays exhaustive without inventing a shape.
+        other => json!({ "type": "unknown", "method": other.method() }),
     }
 }
 
