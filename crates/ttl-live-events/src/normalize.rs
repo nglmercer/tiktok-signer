@@ -8,23 +8,41 @@ use prost::Message;
 use ttl_live_proto::messages::common::Text;
 use ttl_live_proto::messages::redenvelope::WebcastEnvelopeMessage;
 use ttl_live_proto::messages::{
-    Contributor, WebcastChatMessage, WebcastControlMessage, WebcastEmoteChatMessage,
-    WebcastGiftMessage, WebcastInRoomBannerMessage, WebcastLikeMessage, WebcastLinkMicMethod,
-    WebcastMemberMessage, WebcastQuestionNewMessage, WebcastRoomMessage, WebcastRoomPinMessage,
-    WebcastRoomUserSeqMessage, WebcastSocialMessage, WebcastSubNotifyMessage,
+    Contributor, PollOptionInfo, UserFanTicket, WebcastBarrageMessage, WebcastChatMessage,
+    WebcastControlMessage, WebcastEmoteChatMessage, WebcastGiftDynamicRestrictionMessage,
+    WebcastGiftMessage, WebcastGiftPanelUpdateMessage, WebcastImDeleteMessage,
+    WebcastInRoomBannerMessage, WebcastLikeMessage, WebcastLinkMicFanTicketMethod,
+    WebcastLinkMicMethod, WebcastLiveIntroMessage, WebcastMemberMessage, WebcastPollMessage,
+    WebcastQuestionNewMessage, WebcastRankTextMessage, WebcastRoomMessage, WebcastRoomPinMessage,
+    WebcastRoomUserSeqMessage, WebcastRoomVerifyMessage, WebcastSocialMessage,
+    WebcastSubNotifyMessage, WebcastUnauthorizedMemberMessage, WebcastViewerPicksUpdateMessage,
 };
 use ttl_live_proto::webcast::model::base::emoji::EmoteModel;
+use ttl_live_proto::webcast::model::base::user::BadgeStruct;
 use ttl_live_proto::webcast::model::base::ImageModel;
+use ttl_live_proto::webcast::model::game::WebcastAccessRecallMessage;
 use ttl_live_proto::webcast::model::gift::model::{LiveStreamSubGoal, WebcastGoalUpdateMessage};
+use ttl_live_proto::webcast::model::viewer_picks::GiftPickWithScore;
 use ttl_live_proto::webcast::model::Gift;
+use ttl_live_proto::webcast::model::VoteUser;
 use url::Url;
 
 use crate::event::{
-    BannerEvent, ChatEvent, ControlEvent, EmoteChatEvent, EnvelopeEvent, GiftEvent, GoalPinInfo,
-    GoalSubGoal, GoalUpdateEvent, LikeEvent, LinkMicEvent, LiveEmote, LiveEvent, MemberEvent,
-    QuestionEvent, RoomEvent, RoomPinEvent, RoomUserEvent, SocialEvent, SubscribeEvent,
-    MAX_EMOTES_PER_EVENT, MAX_EMOTE_ID_LENGTH, MAX_EMOTE_URL_LENGTH, MAX_GOAL_SUB_GOALS_PER_EVENT,
-    MAX_LINKED_USERS_PER_EVENT, MAX_TEXT_PIECES_PER_TEXT,
+    AccessRecallEvent, BannerEvent, BarrageEvent, BarrageEventParam, ChatEvent, ControlEvent,
+    EmoteChatEvent, EnvelopeEvent, GiftDynamicRestrictionEvent, GiftEvent,
+    GiftPanelGalleryProgressEntry, GiftPanelGoalProgressEntry, GiftPanelRoomBasedGiftEntry,
+    GiftPanelUpdateEvent, GiftReceiverRestriction, GiftSceneRestriction, GoalPinInfo, GoalSubGoal,
+    GoalUpdateEvent, ImDeleteEvent, LikeEvent, LinkMicEvent, LinkMicFanTicketEvent,
+    LinkMicFanTicketUser, LiveEmote, LiveEvent, LiveIntroBadge, LiveIntroEvent, MemberEvent,
+    PollEvent, PollOption, PollVoter, QuestionEvent, RankTextEvent, RoomEvent, RoomPinEvent,
+    RoomUserEvent, RoomVerifyEvent, SocialEvent, SubscribeEvent, UnauthorizedMemberEvent,
+    ViewerGiftPick, ViewerPicksUpdateEvent, MAX_BARRAGE_EVENT_PARAMS_PER_EVENT,
+    MAX_EMOTES_PER_EVENT, MAX_EMOTE_ID_LENGTH, MAX_EMOTE_URL_LENGTH,
+    MAX_FAN_TICKET_USERS_PER_EVENT, MAX_GIFT_PANEL_ENTRIES_PER_EVENT,
+    MAX_GIFT_RESTRICTION_GIDS_PER_EVENT, MAX_GIFT_RESTRICTION_RECEIVERS_PER_EVENT,
+    MAX_GOAL_SUB_GOALS_PER_EVENT, MAX_IM_DELETE_IDS_PER_EVENT, MAX_LINKED_USERS_PER_EVENT,
+    MAX_LIVE_INTRO_BADGES_PER_EVENT, MAX_POLL_OPTIONS_PER_EVENT, MAX_POLL_VOTERS_PER_OPTION,
+    MAX_TEXT_PIECES_PER_TEXT, MAX_VIEWER_PICKS_PER_EVENT,
 };
 use crate::user::EventUser;
 
@@ -539,6 +557,540 @@ pub(crate) fn link_mic(payload: &[u8]) -> Result<LiveEvent, prost::DecodeError> 
             .map(|user| EventUser::normalize(Some(user)))
             .collect(),
     }))
+}
+
+pub(crate) fn live_intro(payload: &[u8]) -> Result<LiveEvent, prost::DecodeError> {
+    let message = WebcastLiveIntroMessage::decode(payload)?;
+    let badge_count = message.badges.len() as u64;
+    Ok(LiveEvent::LiveIntro(LiveIntroEvent {
+        id: message.id,
+        audit_status: message.audit_status,
+        content: message.content,
+        user: EventUser::normalize(message.user.as_ref()),
+        intro_mode: message.intro_mode,
+        content_language: message.content_language,
+        badge_count,
+        badges: message
+            .badges
+            .iter()
+            .take(MAX_LIVE_INTRO_BADGES_PER_EVENT)
+            .map(live_intro_badge)
+            .collect(),
+    }))
+}
+
+fn live_intro_badge(badge: &BadgeStruct) -> LiveIntroBadge {
+    LiveIntroBadge {
+        display_type: badge.display_type,
+        priority_type: badge.priority_type,
+        scene_type: badge.scene_type,
+        position: badge.position,
+        display_status: badge.display_status,
+        greyed_by_client: badge.greyed_by_client,
+        exhibition_type: badge.exhibition_type,
+        display: badge.display,
+        is_customized: badge.is_customized,
+        // The badge blocks' own text fields, verbatim — not `common.Text`.
+        text_default_pattern: badge
+            .text
+            .as_ref()
+            .map(|text| text.default_pattern.clone())
+            .unwrap_or_default(),
+        str_value: badge
+            .str
+            .as_ref()
+            .map(|string| string.str.clone())
+            .unwrap_or_default(),
+        image_url: badge
+            .image
+            .as_ref()
+            .and_then(|image| image.image.as_ref())
+            .and_then(|image| first_model_image_url(Some(image))),
+    }
+}
+
+pub(crate) fn barrage(payload: &[u8]) -> Result<LiveEvent, prost::DecodeError> {
+    let message = WebcastBarrageMessage::decode(payload)?;
+    // Map order is wire/arbitrary; sorting by key keeps the capped list
+    // deterministic (smallest keys retained when truncated).
+    let mut params: Vec<(&String, &String)> = message
+        .event
+        .as_ref()
+        .map(|event| event.params.iter().collect())
+        .unwrap_or_default();
+    params.sort_by(|left, right| left.0.cmp(right.0));
+    let right_label = message.right_label.as_ref();
+    Ok(LiveEvent::Barrage(BarrageEvent {
+        user: EventUser::normalize(message.user.as_ref()),
+        event_name: message
+            .event
+            .as_ref()
+            .map(|event| event.event_name.clone())
+            .unwrap_or_default(),
+        event_params: params
+            .into_iter()
+            .take(MAX_BARRAGE_EVENT_PARAMS_PER_EVENT)
+            .map(|(key, value)| BarrageEventParam {
+                key: key.clone(),
+                value: value.clone(),
+            })
+            .collect(),
+        msg_type: message.msg_type,
+        content: text_string(message.content.as_ref()),
+        common_barrage_content: text_string(message.common_barrage_content.as_ref()),
+        duration: message.duration,
+        scene: message.scene,
+        sub_type: message.sub_type,
+        display_config: message.display_config,
+        show_type: message.show_type,
+        render_type: message.render_type,
+        left_icon_display_type: message.left_icon_display_type,
+        gallery_gift_id: message.gallery_gift_id,
+        use_marquee: message.use_marquee,
+        schema: message.schema,
+        hybrid_url: message.hybrid_url,
+        right_label_background_color: right_label
+            .map(|label| label.background_color.clone())
+            .unwrap_or_default(),
+        right_label_content: text_string(right_label.and_then(|label| label.content.as_ref())),
+        right_label_height: right_label.map(|label| label.height).unwrap_or(0),
+        icon_url: first_model_image_url(message.icon.as_ref()),
+        background_url: first_model_image_url(message.background.as_ref()),
+        right_icon_url: first_model_image_url(message.right_icon.as_ref()),
+        ribbon_animation_url: first_model_image_url(message.ribbon_animation.as_ref()),
+    }))
+}
+
+pub(crate) fn im_delete(payload: &[u8]) -> Result<LiveEvent, prost::DecodeError> {
+    let message = WebcastImDeleteMessage::decode(payload)?;
+    Ok(LiveEvent::ImDelete(ImDeleteEvent {
+        delete_msg_ids: capped_ids(&message.delete_msg_ids, MAX_IM_DELETE_IDS_PER_EVENT),
+        delete_user_ids: capped_ids(&message.delete_user_ids, MAX_IM_DELETE_IDS_PER_EVENT),
+    }))
+}
+
+pub(crate) fn unauthorized_member(payload: &[u8]) -> Result<LiveEvent, prost::DecodeError> {
+    let message = WebcastUnauthorizedMemberMessage::decode(payload)?;
+    Ok(LiveEvent::UnauthorizedMember(UnauthorizedMemberEvent {
+        action: message.action,
+        nick_name: message.nick_name,
+        nick_name_prefix: text_string(message.nick_name_prefix.as_ref()),
+        enter_text: text_string(message.enter_text.as_ref()),
+    }))
+}
+
+pub(crate) fn access_recall(payload: &[u8]) -> Result<LiveEvent, prost::DecodeError> {
+    let message = WebcastAccessRecallMessage::decode(payload)?;
+    Ok(LiveEvent::AccessRecall(AccessRecallEvent {
+        status: message.status,
+        duration: message.duration,
+        end_time: message.end_time,
+        scene: message.scene,
+        notice: text_string(message.notice.as_ref()),
+        content: text_string(message.content.as_ref()),
+    }))
+}
+
+pub(crate) fn rank_text(payload: &[u8]) -> Result<LiveEvent, prost::DecodeError> {
+    let message = WebcastRankTextMessage::decode(payload)?;
+    Ok(LiveEvent::RankText(RankTextEvent {
+        scene: message.scene,
+        owner_idx_before_update: message.owner_idx_before_update,
+        owner_idx_after_update: message.owner_idx_after_update,
+        self_get_badge_msg: text_string(message.self_get_badge_msg.as_ref()),
+        other_get_badge_msg: text_string(message.other_get_badge_msg.as_ref()),
+        cur_user_id: message.cur_user_id,
+        rank_type: message.rank_type,
+        content: text_string(message.content.as_ref()),
+        is_enigma_mask_on: message
+            .user_enigma_info
+            .as_ref()
+            .map(|info| info.is_enigma_mask_on)
+            .unwrap_or(false),
+        left_icon_url: first_model_image_url(message.left_icon.as_ref()),
+    }))
+}
+
+pub(crate) fn poll(payload: &[u8]) -> Result<LiveEvent, prost::DecodeError> {
+    let message = WebcastPollMessage::decode(payload)?;
+    let basic = message.poll_basic_info.as_ref();
+    let template = message.template_content.as_ref();
+    let (option_list, operator) = poll_content(&message);
+    let basic_gift = basic.and_then(|basic| basic.gift.as_ref());
+    Ok(LiveEvent::Poll(PollEvent {
+        message_type: message.message_type,
+        poll_id: message.poll_id,
+        poll_kind: message.poll_kind,
+        poll_id_str: basic
+            .map(|basic| basic.poll_id_str.clone())
+            .unwrap_or_default(),
+        title: basic
+            .map(|basic| basic.title.clone())
+            .filter(|title| !title.is_empty())
+            .or_else(|| {
+                message
+                    .start_content
+                    .as_ref()
+                    .map(|start| start.title.clone())
+            })
+            .unwrap_or_default(),
+        poll_sponsor: basic
+            .map(|basic| basic.poll_sponsor.clone())
+            .unwrap_or_default(),
+        gift_id: basic.map(|basic| basic.gift_id).unwrap_or(0),
+        gift_name: basic_gift.map(|gift| gift.name.clone()).unwrap_or_default(),
+        gift_diamond_count: basic_gift
+            .map(|gift| count(gift.diamond_count))
+            .unwrap_or(0),
+        is_suggested_question: basic
+            .map(|basic| basic.is_suggested_question)
+            .unwrap_or(false),
+        user_cnt: basic.map(|basic| count(basic.user_cnt)).unwrap_or(0),
+        suggested_question_key: basic
+            .map(|basic| basic.suggested_question_key.clone())
+            .unwrap_or_default(),
+        poll_duration: basic.map(|basic| basic.poll_duration).unwrap_or(0),
+        time_remain: basic.map(|basic| basic.time_remain).unwrap_or(0),
+        poll_index: basic.map(|basic| basic.poll_index).unwrap_or(0),
+        template_id: basic
+            .map(|basic| basic.template_id)
+            .or_else(|| template.map(|template| template.template_id))
+            .unwrap_or(0),
+        template_id_str: template
+            .map(|template| template.template_id_str.clone())
+            .unwrap_or_default(),
+        template_status: template.map(|template| template.status).unwrap_or(0),
+        template_poll_kind: template.map(|template| template.poll_kind).unwrap_or(0),
+        template_appeal_status: template.map(|template| template.appeal_status).unwrap_or(0),
+        violation_id_str: template
+            .map(|template| template.violation_id_str.clone())
+            .unwrap_or_default(),
+        start_time: message
+            .start_content
+            .as_ref()
+            .map(|start| start.start_time)
+            .unwrap_or(0),
+        end_time: message
+            .start_content
+            .as_ref()
+            .map(|start| start.end_time)
+            .unwrap_or(0),
+        end_type: message
+            .end_content
+            .as_ref()
+            .map(|end| end.end_type)
+            .unwrap_or(0),
+        operator,
+        options: option_list
+            .map(|list| {
+                list.iter()
+                    .take(MAX_POLL_OPTIONS_PER_EVENT)
+                    .map(poll_option)
+                    .collect()
+            })
+            .unwrap_or_default(),
+    }))
+}
+
+/// The option list and operator of a poll, from the first content block
+/// present in wire-field order (start, end, update-votes). See [`PollEvent`].
+fn poll_content(message: &WebcastPollMessage) -> (Option<&Vec<PollOptionInfo>>, Option<EventUser>) {
+    if let Some(start) = &message.start_content {
+        return (
+            Some(&start.option_list),
+            start
+                .operator
+                .as_ref()
+                .map(|user| EventUser::normalize(Some(user))),
+        );
+    }
+    if let Some(end) = &message.end_content {
+        return (
+            Some(&end.option_list),
+            end.operator
+                .as_ref()
+                .map(|user| EventUser::normalize(Some(user))),
+        );
+    }
+    if let Some(update) = &message.update_votes_content {
+        return (
+            Some(&update.option_list),
+            update
+                .operator
+                .as_ref()
+                .map(|user| EventUser::normalize(Some(user))),
+        );
+    }
+    (None, None)
+}
+
+fn poll_option(option: &PollOptionInfo) -> PollOption {
+    PollOption {
+        votes: count(option.votes),
+        display_content: option.display_content.clone(),
+        option_idx: option.option_idx,
+        voters: option
+            .vote_user_list
+            .iter()
+            .take(MAX_POLL_VOTERS_PER_OPTION)
+            .map(poll_voter)
+            .collect(),
+    }
+}
+
+fn poll_voter(voter: &VoteUser) -> PollVoter {
+    PollVoter {
+        user_id: voter.user_id,
+        nick_name: voter.nick_name.clone(),
+        avatar_url: first_model_image_url(voter.avatar_thumb.as_ref()),
+        vote_count: count(voter.vote_count),
+    }
+}
+
+pub(crate) fn room_verify(payload: &[u8]) -> Result<LiveEvent, prost::DecodeError> {
+    let message = WebcastRoomVerifyMessage::decode(payload)?;
+    Ok(LiveEvent::RoomVerify(RoomVerifyEvent {
+        action: message.action,
+        content: message.content,
+        notice_type: message.notice_type,
+        close_room: message.close_room,
+    }))
+}
+
+pub(crate) fn viewer_picks_update(payload: &[u8]) -> Result<LiveEvent, prost::DecodeError> {
+    let message = WebcastViewerPicksUpdateMessage::decode(payload)?;
+    let info = message.info.as_ref();
+    let header = info.and_then(|info| info.header_image.as_ref());
+    Ok(LiveEvent::ViewerPicksUpdate(ViewerPicksUpdateEvent {
+        update_type: message.update_type,
+        viewer_picks_id: info.map(|info| info.viewer_picks_id).unwrap_or(0),
+        viewer_picks_id_str: info
+            .map(|info| info.viewer_picks_id_str.clone())
+            .unwrap_or_default(),
+        status: info.map(|info| info.status).unwrap_or(0),
+        round_duration_sec: info.map(|info| info.round_duration_sec).unwrap_or(0),
+        start_time_ms: info.map(|info| info.start_time_ms).unwrap_or(0),
+        end_time_ms: info.map(|info| info.end_time_ms).unwrap_or(0),
+        has_duration: info.map(|info| info.has_duration).unwrap_or(false),
+        has_score: info.map(|info| info.has_score).unwrap_or(false),
+        enable_auto_restart: info.map(|info| info.enable_auto_restart).unwrap_or(false),
+        started_from_auto_restart: info
+            .map(|info| info.started_from_auto_restart)
+            .unwrap_or(false),
+        started_from_auto_start: info
+            .map(|info| info.started_from_auto_start)
+            .unwrap_or(false),
+        display_mode: info.map(|info| info.display_mode).unwrap_or(0),
+        scene: info.map(|info| info.scene).unwrap_or(0),
+        header_image_url: header.and_then(|header| first_model_image_url(header.image.as_ref())),
+        header_schema_url: header
+            .map(|header| header.schema_url.clone())
+            .unwrap_or_default(),
+        gift_picks: info
+            .map(|info| {
+                info.gift_pick_list
+                    .iter()
+                    .take(MAX_VIEWER_PICKS_PER_EVENT)
+                    .map(viewer_gift_pick)
+                    .collect()
+            })
+            .unwrap_or_default(),
+    }))
+}
+
+fn viewer_gift_pick(pick: &GiftPickWithScore) -> ViewerGiftPick {
+    // The nested pick block is frequently omitted; its fields fall back while
+    // `score` is still carried.
+    let detail = pick.gift_pick.as_ref();
+    ViewerGiftPick {
+        gift_id: detail.map(|pick| pick.gift_id).unwrap_or(0),
+        customized_desc: detail
+            .map(|pick| pick.customized_desc.clone())
+            .unwrap_or_default(),
+        gift_icon_url: detail.and_then(|pick| first_model_image_url(pick.gift_icon.as_ref())),
+        gift_price: detail.map(|pick| count(pick.gift_price)).unwrap_or(0),
+        gift_pick_id: detail.map(|pick| pick.gift_pick_id).unwrap_or(0),
+        gift_pick_id_str: detail
+            .map(|pick| pick.gift_pick_id_str.clone())
+            .unwrap_or_default(),
+        is_priority_request: detail.map(|pick| pick.is_priority_request).unwrap_or(false),
+        desc_source: detail.map(|pick| pick.desc_source).unwrap_or(0),
+        score: count(pick.score),
+    }
+}
+
+pub(crate) fn link_mic_fan_ticket(payload: &[u8]) -> Result<LiveEvent, prost::DecodeError> {
+    let message = WebcastLinkMicFanTicketMethod::decode(payload)?;
+    let notice = message.fan_ticket_room_notice.as_ref();
+    Ok(LiveEvent::LinkMicFanTicket(LinkMicFanTicketEvent {
+        total_linkmic_fan_ticket: notice
+            .map(|notice| count(notice.total_linkmic_fan_ticket))
+            .unwrap_or(0),
+        match_id: notice.map(|notice| notice.match_id).unwrap_or(0),
+        event_time: notice.map(|notice| notice.event_time).unwrap_or(0),
+        fan_ticket_icon_url: notice
+            .map(|notice| notice.fan_ticket_icon_url.clone())
+            .unwrap_or_default(),
+        play_id: notice.map(|notice| notice.play_id).unwrap_or(0),
+        play_scene: notice.map(|notice| notice.play_scene).unwrap_or(0),
+        version: notice.map(|notice| notice.version).unwrap_or(0),
+        score_type: notice.map(|notice| notice.score_type).unwrap_or(0),
+        user_fan_tickets: notice
+            .map(|notice| {
+                notice
+                    .user_fan_ticket
+                    .iter()
+                    .take(MAX_FAN_TICKET_USERS_PER_EVENT)
+                    .map(link_mic_fan_ticket_user)
+                    .collect()
+            })
+            .unwrap_or_default(),
+    }))
+}
+
+fn link_mic_fan_ticket_user(row: &UserFanTicket) -> LinkMicFanTicketUser {
+    let countdown = row.countdown_info.as_ref();
+    let play = row.play_info.as_ref();
+    LinkMicFanTicketUser {
+        user_id: row.user_id,
+        fan_ticket: count(row.fan_ticket),
+        match_total_score: count(row.match_total_score),
+        match_rank: row.match_rank,
+        countdown_id: countdown.map(|info| info.countdown_id).unwrap_or(0),
+        countdown_score: countdown.map(|info| count(info.score)).unwrap_or(0),
+        countdown_target_score: countdown.map(|info| count(info.target_score)).unwrap_or(0),
+        countdown_completion_progress_percent: countdown
+            .map(|info| info.completion_progress_percent)
+            .unwrap_or(0),
+        play_id: play.map(|info| info.play_id).unwrap_or(0),
+        play_scene: play.map(|info| info.play_scene).unwrap_or(0),
+        play_score: play.map(|info| count(info.score)).unwrap_or(0),
+        play_rank: play.map(|info| info.rank).unwrap_or(0),
+        play_target_score: play.map(|info| count(info.target_score)).unwrap_or(0),
+        play_user_tag: play.map(|info| info.user_tag).unwrap_or(0),
+        icon_name: row.icon_name.clone(),
+        animation_name: row.animation_name.clone(),
+        ticket_ui_style: row.ticket_ui_style.clone(),
+        completion_progress_percent: row.completion_progress_percent,
+        top_guest_rank: row.top_guest_rank,
+        ticket_ui_style_v2: row.ticket_ui_style_v2.clone(),
+    }
+}
+
+pub(crate) fn gift_panel_update(payload: &[u8]) -> Result<LiveEvent, prost::DecodeError> {
+    let message = WebcastGiftPanelUpdateMessage::decode(payload)?;
+    let gallery = message.gallery_data.as_ref();
+    let goal = message.goal_data.as_ref();
+    // Map-derived lists are sorted by key before capping so the retained
+    // entries are deterministic (smallest keys first).
+    let mut gallery_progress: Vec<_> = gallery
+        .map(|gallery| gallery.progress.iter().collect::<Vec<_>>())
+        .unwrap_or_default();
+    gallery_progress.sort_by_key(|(key, _)| **key);
+    let mut goal_progress: Vec<_> = goal
+        .map(|goal| goal.goal_progress.iter().collect::<Vec<_>>())
+        .unwrap_or_default();
+    goal_progress.sort_by_key(|(key, _)| **key);
+    let mut room_based: Vec<_> = message
+        .room_based_gift_data
+        .as_ref()
+        .map(|data| data.room_based_gifts.iter().collect::<Vec<_>>())
+        .unwrap_or_default();
+    room_based.sort_by_key(|(key, _)| **key);
+    let mut room_based_gifts = Vec::new();
+    for (room_id, gifts) in room_based {
+        for gift in &gifts.gift_info {
+            if room_based_gifts.len() >= MAX_GIFT_PANEL_ENTRIES_PER_EVENT {
+                break;
+            }
+            room_based_gifts.push(GiftPanelRoomBasedGiftEntry {
+                room_id: *room_id,
+                gift_id: gift.id,
+                price: count(gift.price),
+            });
+        }
+        if room_based_gifts.len() >= MAX_GIFT_PANEL_ENTRIES_PER_EVENT {
+            break;
+        }
+    }
+    Ok(LiveEvent::GiftPanelUpdate(GiftPanelUpdateEvent {
+        room_id: message.room_id,
+        timestamp: message.timestamp,
+        strategy_context: message.strategy_context,
+        gallery_period: gallery.map(|gallery| gallery.period).unwrap_or(0),
+        gallery_end_time_in_ms: gallery.map(|gallery| gallery.end_time_in_ms).unwrap_or(0),
+        gallery_progress: gallery_progress
+            .into_iter()
+            .take(MAX_GIFT_PANEL_ENTRIES_PER_EVENT)
+            .map(|(key, title)| GiftPanelGalleryProgressEntry {
+                key: *key,
+                goal_count: count(title.goal_count),
+                current_sponsor_id: title.current_sponsor_id,
+            })
+            .collect(),
+        goal_status: goal.map(|goal| goal.status).unwrap_or(0),
+        goal_progress: goal_progress
+            .into_iter()
+            .take(MAX_GIFT_PANEL_ENTRIES_PER_EVENT)
+            .map(|(key, progress)| GiftPanelGoalProgressEntry {
+                key: *key,
+                current_progress: count(progress.current_progress),
+                target: count(progress.target),
+                expired_timestamp_in_ms: progress.expired_timestamp_in_ms,
+            })
+            .collect(),
+        room_based_gifts,
+    }))
+}
+
+pub(crate) fn gift_dynamic_restriction(payload: &[u8]) -> Result<LiveEvent, prost::DecodeError> {
+    let message = WebcastGiftDynamicRestrictionMessage::decode(payload)?;
+    let restriction = message.dynamic_restriction.as_ref();
+    Ok(LiveEvent::GiftDynamicRestriction(
+        GiftDynamicRestrictionEvent {
+            scene_restriction: restriction
+                .and_then(|restriction| restriction.scenes.as_ref())
+                .map(|scenes| GiftSceneRestriction {
+                    normal_hidden_gids: capped_ids(
+                        &scenes.normal_hidden_gids,
+                        MAX_GIFT_RESTRICTION_GIDS_PER_EVENT,
+                    ),
+                    match_hidden_gids: capped_ids(
+                        &scenes.match_hidden_gids,
+                        MAX_GIFT_RESTRICTION_GIDS_PER_EVENT,
+                    ),
+                    cohost_hidden_gids: capped_ids(
+                        &scenes.cohost_hidden_gids,
+                        MAX_GIFT_RESTRICTION_GIDS_PER_EVENT,
+                    ),
+                    multiguest_hidden_gids: capped_ids(
+                        &scenes.multiguest_hidden_gids,
+                        MAX_GIFT_RESTRICTION_GIDS_PER_EVENT,
+                    ),
+                }),
+            receivers: restriction
+                .map(|restriction| {
+                    restriction
+                        .receivers
+                        .iter()
+                        .take(MAX_GIFT_RESTRICTION_RECEIVERS_PER_EVENT)
+                        .map(|receiver| GiftReceiverRestriction {
+                            user_id: receiver.user_id,
+                            hidden_gids: capped_ids(
+                                &receiver.hidden_gids,
+                                MAX_GIFT_RESTRICTION_GIDS_PER_EVENT,
+                            ),
+                        })
+                        .collect()
+                })
+                .unwrap_or_default(),
+        },
+    ))
+}
+
+/// First `cap` ids in wire order, raw signed values preserved.
+fn capped_ids(ids: &[i64], cap: usize) -> Vec<i64> {
+    ids.iter().take(cap).copied().collect()
 }
 
 /// First usable URL from an `ImageModel`, following the gift-artwork rule:

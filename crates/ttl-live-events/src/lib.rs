@@ -39,12 +39,22 @@ mod user;
 pub use control::{ControlClassification, ControlConfidence, ControlEvidence, ControlKind};
 pub use dynamic::{decode_webcast_message, SchemaField, SchemaMessage, SchemaObject, SchemaValue};
 pub use event::{
-    BannerEvent, ChatEvent, ControlEvent, DecodedEvent, EmoteChatEvent, EnvelopeEvent, EventBatch,
-    EventEnvelope, EventSupport, GiftEvent, GoalPinInfo, GoalSubGoal, GoalUpdateEvent, JsonMode,
-    LikeEvent, LinkMicEvent, LiveEmote, LiveEvent, MemberEvent, QuestionEvent, RawEvent, RoomEvent,
-    RoomPinEvent, RoomUserEvent, SocialEvent, SubscribeEvent, TopViewer, MAX_EMOTES_PER_EVENT,
-    MAX_EMOTE_ID_LENGTH, MAX_EMOTE_URL_LENGTH, MAX_GOAL_SUB_GOALS_PER_EVENT,
-    MAX_LINKED_USERS_PER_EVENT, MAX_TEXT_PIECES_PER_TEXT,
+    AccessRecallEvent, BannerEvent, BarrageEvent, BarrageEventParam, ChatEvent, ControlEvent,
+    DecodedEvent, EmoteChatEvent, EnvelopeEvent, EventBatch, EventEnvelope, EventSupport,
+    GiftDynamicRestrictionEvent, GiftEvent, GiftPanelGalleryProgressEntry,
+    GiftPanelGoalProgressEntry, GiftPanelRoomBasedGiftEntry, GiftPanelUpdateEvent,
+    GiftReceiverRestriction, GiftSceneRestriction, GoalPinInfo, GoalSubGoal, GoalUpdateEvent,
+    ImDeleteEvent, JsonMode, LikeEvent, LinkMicEvent, LinkMicFanTicketEvent, LinkMicFanTicketUser,
+    LiveEmote, LiveEvent, LiveIntroBadge, LiveIntroEvent, MemberEvent, PollEvent, PollOption,
+    PollVoter, QuestionEvent, RankTextEvent, RawEvent, RoomEvent, RoomPinEvent, RoomUserEvent,
+    RoomVerifyEvent, SocialEvent, SubscribeEvent, TopViewer, UnauthorizedMemberEvent,
+    ViewerGiftPick, ViewerPicksUpdateEvent, MAX_BARRAGE_EVENT_PARAMS_PER_EVENT,
+    MAX_EMOTES_PER_EVENT, MAX_EMOTE_ID_LENGTH, MAX_EMOTE_URL_LENGTH,
+    MAX_FAN_TICKET_USERS_PER_EVENT, MAX_GIFT_PANEL_ENTRIES_PER_EVENT,
+    MAX_GIFT_RESTRICTION_GIDS_PER_EVENT, MAX_GIFT_RESTRICTION_RECEIVERS_PER_EVENT,
+    MAX_GOAL_SUB_GOALS_PER_EVENT, MAX_IM_DELETE_IDS_PER_EVENT, MAX_LINKED_USERS_PER_EVENT,
+    MAX_LIVE_INTRO_BADGES_PER_EVENT, MAX_POLL_OPTIONS_PER_EVENT, MAX_POLL_VOTERS_PER_OPTION,
+    MAX_TEXT_PIECES_PER_TEXT, MAX_VIEWER_PICKS_PER_EVENT,
 };
 pub use social::{SocialClassification, SocialConfidence, SocialEvidence, SocialKind};
 pub use ttl_live_proto::UPSTREAM_COMMIT as SCHEMA_UPSTREAM_COMMIT;
@@ -71,6 +81,18 @@ pub mod method {
     pub const IN_ROOM_BANNER: &str = "WebcastInRoomBannerMessage";
     pub const GOAL_UPDATE: &str = "WebcastGoalUpdateMessage";
     pub const LINK_MIC: &str = "WebcastLinkMicMethod";
+    pub const LIVE_INTRO: &str = "WebcastLiveIntroMessage";
+    pub const BARRAGE: &str = "WebcastBarrageMessage";
+    pub const IM_DELETE: &str = "WebcastImDeleteMessage";
+    pub const UNAUTHORIZED_MEMBER: &str = "WebcastUnauthorizedMemberMessage";
+    pub const ACCESS_RECALL: &str = "WebcastAccessRecallMessage";
+    pub const RANK_TEXT: &str = "WebcastRankTextMessage";
+    pub const POLL: &str = "WebcastPollMessage";
+    pub const ROOM_VERIFY: &str = "WebcastRoomVerifyMessage";
+    pub const VIEWER_PICKS_UPDATE: &str = "WebcastViewerPicksUpdateMessage";
+    pub const LINK_MIC_FAN_TICKET: &str = "WebcastLinkMicFanTicketMethod";
+    pub const GIFT_PANEL_UPDATE: &str = "WebcastGiftPanelUpdateMessage";
+    pub const GIFT_DYNAMIC_RESTRICTION: &str = "WebcastGiftDynamicRestrictionMessage";
 }
 
 /// Errors from decoding a batch.
@@ -288,6 +310,18 @@ fn normalize_payload(
         method::IN_ROOM_BANNER => normalize::banner(payload).map(Some),
         method::GOAL_UPDATE => normalize::goal_update(payload).map(Some),
         method::LINK_MIC => normalize::link_mic(payload).map(Some),
+        method::LIVE_INTRO => normalize::live_intro(payload).map(Some),
+        method::BARRAGE => normalize::barrage(payload).map(Some),
+        method::IM_DELETE => normalize::im_delete(payload).map(Some),
+        method::UNAUTHORIZED_MEMBER => normalize::unauthorized_member(payload).map(Some),
+        method::ACCESS_RECALL => normalize::access_recall(payload).map(Some),
+        method::RANK_TEXT => normalize::rank_text(payload).map(Some),
+        method::POLL => normalize::poll(payload).map(Some),
+        method::ROOM_VERIFY => normalize::room_verify(payload).map(Some),
+        method::VIEWER_PICKS_UPDATE => normalize::viewer_picks_update(payload).map(Some),
+        method::LINK_MIC_FAN_TICKET => normalize::link_mic_fan_ticket(payload).map(Some),
+        method::GIFT_PANEL_UPDATE => normalize::gift_panel_update(payload).map(Some),
+        method::GIFT_DYNAMIC_RESTRICTION => normalize::gift_dynamic_restriction(payload).map(Some),
         _ => Ok(None),
     }
 }

@@ -23,6 +23,37 @@ pub const MAX_GOAL_SUB_GOALS_PER_EVENT: usize = 64;
 /// Upper bound on the linked users carried by a single link-microphone event.
 pub const MAX_LINKED_USERS_PER_EVENT: usize = 32;
 
+/// Upper bound on the badges carried by a single live-intro event.
+pub const MAX_LIVE_INTRO_BADGES_PER_EVENT: usize = 32;
+
+/// Upper bound on the event params carried by a single barrage event.
+pub const MAX_BARRAGE_EVENT_PARAMS_PER_EVENT: usize = 32;
+
+/// Upper bound on each id list carried by a single IM-delete event.
+pub const MAX_IM_DELETE_IDS_PER_EVENT: usize = 64;
+
+/// Upper bound on the options carried by a single poll event.
+pub const MAX_POLL_OPTIONS_PER_EVENT: usize = 32;
+
+/// Upper bound on the voters carried per poll option.
+pub const MAX_POLL_VOTERS_PER_OPTION: usize = 32;
+
+/// Upper bound on the per-user fan-ticket rows carried by one event.
+pub const MAX_FAN_TICKET_USERS_PER_EVENT: usize = 32;
+
+/// Upper bound on the gift picks carried by a single viewer-picks update.
+pub const MAX_VIEWER_PICKS_PER_EVENT: usize = 32;
+
+/// Upper bound on each map-derived list in a gift panel update (gallery
+/// progress, goal progress and the flattened room-based gifts).
+pub const MAX_GIFT_PANEL_ENTRIES_PER_EVENT: usize = 32;
+
+/// Upper bound on the receiver restrictions carried by one event.
+pub const MAX_GIFT_RESTRICTION_RECEIVERS_PER_EVENT: usize = 32;
+
+/// Upper bound on each hidden-gid list in a gift dynamic restriction.
+pub const MAX_GIFT_RESTRICTION_GIDS_PER_EVENT: usize = 64;
+
 /// Upper bound on pieces read from one `Text` block when extracting its string
 /// form. Pieces past the cap are ignored; the text is never truncated into a
 /// misleading shorter value silently — see the normaliser's docs.
@@ -526,6 +557,600 @@ pub struct LinkMicEvent {
     pub linked_users: Vec<EventUser>,
 }
 
+/// One badge on a [`LiveIntroEvent`], normalised from `base.user.BadgeStruct`.
+///
+/// Only the raw scalar codes and the simple text/string/image badge blocks are
+/// carried. The large `combine` and `privilege_log_extra` detail blocks are
+/// not modelled and remain available in the retained raw envelope. Empty or
+/// zero here means the block was absent or the proto3 scalar was absent-or-zero.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LiveIntroBadge {
+    /// Raw `display_type` enum value.
+    pub display_type: i32,
+    /// Raw `priority_type` enum value.
+    pub priority_type: i32,
+    /// Raw `scene_type` enum value.
+    pub scene_type: i32,
+    /// Raw `position` enum value.
+    pub position: i32,
+    /// Raw `display_status` enum value.
+    pub display_status: i32,
+    /// Raw `greyed_by_client`; meaning unconfirmed.
+    pub greyed_by_client: i64,
+    /// Raw `exhibition_type` enum value.
+    pub exhibition_type: i32,
+    pub display: bool,
+    pub is_customized: bool,
+    /// `text.default_pattern` verbatim when a text badge is present. This is
+    /// the badge block's own field, not a rendered `common.Text`.
+    pub text_default_pattern: String,
+    /// `str.str` verbatim when a string badge is present.
+    pub str_value: String,
+    /// First usable URL from the image badge's `ImageModel`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image_url: Option<String>,
+}
+
+/// A live intro (`WebcastLiveIntroMessage`).
+///
+/// `id` stays raw signed so a negative wire sentinel survives. `badge_count`
+/// is the total number of badges on the wire before capping; `badges` is
+/// capped at [`MAX_LIVE_INTRO_BADGES_PER_EVENT`] in wire order.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LiveIntroEvent {
+    /// Raw `id`; kept signed.
+    pub id: i64,
+    /// Raw `audit_status`; meaning unconfirmed.
+    pub audit_status: i32,
+    pub content: String,
+    pub user: EventUser,
+    /// Raw `intro_mode`; meaning unconfirmed.
+    pub intro_mode: i32,
+    pub content_language: String,
+    /// Total badges on the wire, before the cap is applied to `badges`.
+    pub badge_count: u64,
+    /// `badges`, capped at [`MAX_LIVE_INTRO_BADGES_PER_EVENT`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub badges: Vec<LiveIntroBadge>,
+}
+
+/// One key/value param of a [`BarrageEvent`]'s `event` block.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BarrageEventParam {
+    pub key: String,
+    pub value: String,
+}
+
+/// A barrage/banner message (`WebcastBarrageMessage`).
+///
+/// All enum-shaped codes (`msg_type`, `show_type`, `render_type`,
+/// `left_icon_display_type`, `display_config`) stay raw numbers. The two text
+/// blocks are rendered only through the shared best-effort `Text` helper (see
+/// the normaliser). `event_params` is sorted by key for determinism and capped
+/// at [`MAX_BARRAGE_EVENT_PARAMS_PER_EVENT`]; when truncated the smallest keys
+/// are retained. The following detail blocks are not modelled and remain in
+/// the retained raw envelope: `control`, `badge`, `animation_data`,
+/// `user_grade_param`, `fans_level_param`, `subscribe_gift_param`,
+/// `privilege_log_extra` (which carries order identifiers),
+/// `gift_gallery_params`, `public_area_message_common` and `ecom_live_param`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BarrageEvent {
+    pub user: EventUser,
+    /// `event.event_name`, empty when the event block is absent.
+    pub event_name: String,
+    /// `event.params`, sorted by key and capped.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub event_params: Vec<BarrageEventParam>,
+    /// Raw `msg_type` enum value.
+    pub msg_type: i32,
+    /// Best-effort string form of `content`.
+    pub content: String,
+    /// Best-effort string form of `common_barrage_content`.
+    pub common_barrage_content: String,
+    /// Raw `duration`; unit unconfirmed.
+    pub duration: i64,
+    pub scene: String,
+    pub sub_type: String,
+    /// Raw `display_config`; meaning unconfirmed.
+    pub display_config: i32,
+    /// Raw `show_type` enum value.
+    pub show_type: i32,
+    /// Raw `render_type` enum value.
+    pub render_type: i32,
+    /// Raw `left_icon_display_type` enum value.
+    pub left_icon_display_type: i32,
+    /// Raw `gallery_gift_id`; kept signed.
+    pub gallery_gift_id: i64,
+    pub use_marquee: bool,
+    /// Wire link schema string, verbatim; never fetched or validated.
+    pub schema: String,
+    /// `hybrid_url`, verbatim.
+    pub hybrid_url: String,
+    /// `right_label.background_color`, verbatim; empty when absent.
+    pub right_label_background_color: String,
+    /// Best-effort string form of `right_label.content`.
+    pub right_label_content: String,
+    /// Raw `right_label.height`; 0 when absent.
+    pub right_label_height: i64,
+    /// First usable URL from `icon`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon_url: Option<String>,
+    /// First usable URL from `background`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub background_url: Option<String>,
+    /// First usable URL from `right_icon`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub right_icon_url: Option<String>,
+    /// First usable URL from `ribbon_animation`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ribbon_animation_url: Option<String>,
+}
+
+/// Deletion of earlier IM messages (`WebcastImDeleteMessage`).
+///
+/// Both id lists keep their raw signed values and wire order, each capped at
+/// [`MAX_IM_DELETE_IDS_PER_EVENT`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImDeleteEvent {
+    /// `delete_msg_ids`, capped.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub delete_msg_ids: Vec<i64>,
+    /// `delete_user_ids`, capped.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub delete_user_ids: Vec<i64>,
+}
+
+/// An unauthorised member entering (`WebcastUnauthorizedMemberMessage`).
+///
+/// There is no nested `User` message: `nick_name` is the wire string and no
+/// [`EventUser`] is fabricated, so [`LiveEvent::user`] is `None`. `action`
+/// stays a raw number and both text blocks are rendered only through the
+/// shared best-effort `Text` helper. `public_area_common` is not modelled and
+/// remains in the retained raw envelope.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UnauthorizedMemberEvent {
+    /// Raw `action`; meaning unconfirmed.
+    pub action: i32,
+    pub nick_name: String,
+    /// Best-effort string form of `nick_name_prefix`.
+    pub nick_name_prefix: String,
+    /// Best-effort string form of `enter_text`.
+    pub enter_text: String,
+}
+
+/// An access recall (`WebcastAccessRecallMessage`).
+///
+/// `status` stays raw. Both text blocks are rendered only through the shared
+/// best-effort `Text` helper. The `punish_info` detail block is not modelled
+/// and remains in the retained raw envelope.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AccessRecallEvent {
+    /// Raw `status`; meaning unconfirmed.
+    pub status: i32,
+    /// Raw `duration`; unit unconfirmed.
+    pub duration: i64,
+    /// Raw `end_time` in server-defined units.
+    pub end_time: i64,
+    pub scene: String,
+    /// Best-effort string form of `notice`.
+    pub notice: String,
+    /// Best-effort string form of `content`.
+    pub content: String,
+}
+
+/// A rank text announcement (`WebcastRankTextMessage`).
+///
+/// `scene` and `rank_type` stay raw enum numbers and the owner indexes stay
+/// raw signed values. There is no nested `User` message (`cur_user_id` is a
+/// bare scalar), so no [`EventUser`] is fabricated and [`LiveEvent::user`] is
+/// `None`. The text blocks are rendered only through the shared best-effort
+/// `Text` helper. `user_enigma_info` is flattened to `is_enigma_mask_on`
+/// (false when absent-or-false); `public_area_msg_common` is not modelled and
+/// remains in the raw envelope.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RankTextEvent {
+    /// Raw `scene` enum value.
+    pub scene: i32,
+    /// Raw `owner_idx_before_update`; kept signed.
+    pub owner_idx_before_update: i64,
+    /// Raw `owner_idx_after_update`; kept signed.
+    pub owner_idx_after_update: i64,
+    /// Best-effort string form of `self_get_badge_msg`.
+    pub self_get_badge_msg: String,
+    /// Best-effort string form of `other_get_badge_msg`.
+    pub other_get_badge_msg: String,
+    /// Raw `cur_user_id`; kept signed.
+    pub cur_user_id: i64,
+    /// Raw `rank_type` enum value.
+    pub rank_type: i32,
+    /// Best-effort string form of `content`.
+    pub content: String,
+    /// `user_enigma_info.is_enigma_mask_on`; false when absent.
+    pub is_enigma_mask_on: bool,
+    /// First usable URL from `left_icon`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub left_icon_url: Option<String>,
+}
+
+/// One voter on a [`PollOption`], normalised from `VoteUser`.
+///
+/// There is no nested `User` message here: the voter is carried as the scalar
+/// `user_id`/`nick_name` fields plus an avatar image.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PollVoter {
+    /// Raw `user_id`; kept signed.
+    pub user_id: i64,
+    pub nick_name: String,
+    /// First usable URL from `avatar_thumb`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub avatar_url: Option<String>,
+    /// `vote_count`, clamped to unsigned.
+    pub vote_count: u64,
+}
+
+/// One option of a [`PollEvent`], normalised from `PollOptionInfo`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PollOption {
+    /// `votes`, clamped to unsigned.
+    pub votes: u64,
+    pub display_content: String,
+    /// Raw `option_idx`; meaning unconfirmed beyond its wire value.
+    pub option_idx: i32,
+    /// `vote_user_list`, capped at [`MAX_POLL_VOTERS_PER_OPTION`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub voters: Vec<PollVoter>,
+}
+
+/// A poll (`WebcastPollMessage`).
+///
+/// The option list and operator come from the first content block present in
+/// wire-field order (`start_content`, then `end_content`, then
+/// `update_votes_content`) — the same first-wins rule as pinned messages — and
+/// any other blocks remain in the raw envelope. `options` is capped at
+/// [`MAX_POLL_OPTIONS_PER_EVENT`]. `title` is `poll_basic_info.title` when
+/// present and non-empty, falling back to `start_content.title`. `template_id`
+/// is `poll_basic_info.template_id` when that block is present, falling back
+/// to `template_content.template_id`. The optional nested gift in
+/// `poll_basic_info` is flattened to `gift_name`/`gift_diamond_count`
+/// (empty/0 when absent).
+///
+/// `operator` is carried as evidence but is *not* wired into
+/// [`LiveEvent::user`]: its role (starter, ender or vote updater) depends on
+/// which content block arrived and is not confirmed, so it is not presented
+/// as the event actor. All enum-shaped codes stay raw numbers.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PollEvent {
+    /// Raw `message_type`; kept signed.
+    pub message_type: i64,
+    /// Raw `poll_id`; kept signed.
+    pub poll_id: i64,
+    /// Raw top-level `poll_kind` enum value.
+    pub poll_kind: i32,
+    /// `poll_basic_info.poll_id_str`; empty when absent.
+    pub poll_id_str: String,
+    /// `poll_basic_info.title`, falling back to `start_content.title`.
+    pub title: String,
+    /// `poll_basic_info.poll_sponsor`; empty when absent.
+    pub poll_sponsor: String,
+    /// `poll_basic_info.gift_id`, raw; 0 when absent.
+    pub gift_id: i64,
+    /// Nested gift name from `poll_basic_info.gift`; empty when absent.
+    pub gift_name: String,
+    /// Nested gift diamond count, clamped; 0 when absent.
+    pub gift_diamond_count: u64,
+    /// `poll_basic_info.is_suggested_question`; false when absent.
+    pub is_suggested_question: bool,
+    /// `poll_basic_info.user_cnt`, clamped to unsigned.
+    pub user_cnt: u64,
+    /// `poll_basic_info.suggested_question_key`; empty when absent.
+    pub suggested_question_key: String,
+    /// Raw `poll_basic_info.poll_duration`; unit unconfirmed.
+    pub poll_duration: i64,
+    /// Raw `poll_basic_info.time_remain`; unit unconfirmed.
+    pub time_remain: i64,
+    /// Raw `poll_basic_info.poll_index`; kept signed.
+    pub poll_index: i64,
+    /// `poll_basic_info.template_id`, falling back to
+    /// `template_content.template_id`; raw.
+    pub template_id: i64,
+    /// `template_content.template_id_str`; empty when absent.
+    pub template_id_str: String,
+    /// Raw `template_content.status` enum value.
+    pub template_status: i32,
+    /// Raw `template_content.poll_kind` enum value.
+    pub template_poll_kind: i32,
+    /// Raw `template_content.appeal_status` enum value.
+    pub template_appeal_status: i32,
+    /// `template_content.violation_id_str`; empty when absent.
+    pub violation_id_str: String,
+    /// `start_content.start_time` in server-defined units; 0 when absent.
+    pub start_time: i64,
+    /// `start_content.end_time` in server-defined units; 0 when absent.
+    pub end_time: i64,
+    /// Raw `end_content.end_type` enum value; 0 when absent.
+    pub end_type: i32,
+    /// Operator of the selected content block, when one was sent. Evidence
+    /// only — see the struct docs for why this is not `LiveEvent::user()`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub operator: Option<EventUser>,
+    /// The selected block's `option_list`, capped.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub options: Vec<PollOption>,
+}
+
+/// A room verification notice (`WebcastRoomVerifyMessage`).
+///
+/// `action` and `notice_type` stay raw numbers. There is no nested `User`
+/// message, so [`LiveEvent::user`] is `None`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RoomVerifyEvent {
+    /// Raw `action`; meaning unconfirmed.
+    pub action: i32,
+    pub content: String,
+    /// Raw `notice_type`; kept signed.
+    pub notice_type: i64,
+    pub close_room: bool,
+}
+
+/// One gift pick in a [`ViewerPicksUpdateEvent`], normalised from
+/// `GiftPickWithScore`. The nested `GiftPick.extra` block (game-tricks /
+/// game-interaction detail) is not modelled and remains in the raw envelope;
+/// when the pick block itself is absent its fields fall back to empty/0 while
+/// `score` is still carried.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ViewerGiftPick {
+    /// `gift_pick.gift_id`, raw; 0 when the pick block is absent.
+    pub gift_id: i64,
+    /// `gift_pick.customized_desc`; empty when absent.
+    pub customized_desc: String,
+    /// First usable URL from `gift_pick.gift_icon`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gift_icon_url: Option<String>,
+    /// `gift_pick.gift_price`, clamped to unsigned.
+    pub gift_price: u64,
+    /// `gift_pick.gift_pick_id`, raw; 0 when absent.
+    pub gift_pick_id: i64,
+    /// `gift_pick.gift_pick_id_str`; empty when absent.
+    pub gift_pick_id_str: String,
+    pub is_priority_request: bool,
+    /// Raw `gift_pick.desc_source`; meaning unconfirmed.
+    pub desc_source: i32,
+    /// `score`, clamped to unsigned.
+    pub score: u64,
+}
+
+/// A viewer-picks update (`WebcastViewerPicksUpdateMessage`).
+///
+/// The scalar fields of `info` are flattened (0/false/empty when the block is
+/// absent); `update_type`, `status`, `display_mode` and `scene` stay raw
+/// numbers. `gift_picks` is capped at [`MAX_VIEWER_PICKS_PER_EVENT`]. The
+/// `anchor_param` and `extra` (profile/game detail) blocks are not modelled
+/// and remain in the retained raw envelope.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ViewerPicksUpdateEvent {
+    /// Raw `update_type`; meaning unconfirmed.
+    pub update_type: i32,
+    /// `info.viewer_picks_id`, raw; 0 when absent.
+    pub viewer_picks_id: i64,
+    /// `info.viewer_picks_id_str`; empty when absent.
+    pub viewer_picks_id_str: String,
+    /// Raw `info.status`; meaning unconfirmed.
+    pub status: i32,
+    /// Raw `info.round_duration_sec`; unit is as named on the wire.
+    pub round_duration_sec: i64,
+    /// Raw `info.start_time_ms` in server-defined units.
+    pub start_time_ms: i64,
+    /// Raw `info.end_time_ms` in server-defined units.
+    pub end_time_ms: i64,
+    pub has_duration: bool,
+    pub has_score: bool,
+    pub enable_auto_restart: bool,
+    pub started_from_auto_restart: bool,
+    pub started_from_auto_start: bool,
+    /// Raw `info.display_mode`; meaning unconfirmed.
+    pub display_mode: i32,
+    /// Raw `info.scene`; meaning unconfirmed.
+    pub scene: i32,
+    /// First usable URL from `info.header_image.image`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub header_image_url: Option<String>,
+    /// `info.header_image.schema_url`, verbatim; empty when absent.
+    pub header_schema_url: String,
+    /// `info.gift_pick_list`, capped at [`MAX_VIEWER_PICKS_PER_EVENT`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub gift_picks: Vec<ViewerGiftPick>,
+}
+
+/// One per-user fan-ticket row of a [`LinkMicFanTicketEvent`], normalised
+/// from `UserFanTicket` with its `countdown_info` and `play_info` blocks
+/// flattened (0 when a block is absent). There is no nested `User` message:
+/// `user_id` is a bare scalar.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LinkMicFanTicketUser {
+    /// Raw `user_id`; kept signed.
+    pub user_id: i64,
+    /// `fan_ticket`, clamped to unsigned.
+    pub fan_ticket: u64,
+    /// `match_total_score`, clamped to unsigned.
+    pub match_total_score: u64,
+    /// Raw `match_rank`; kept as the wire value.
+    pub match_rank: i32,
+    /// `countdown_info.countdown_id`, raw; 0 when absent.
+    pub countdown_id: i64,
+    /// `countdown_info.score`, clamped to unsigned.
+    pub countdown_score: u64,
+    /// `countdown_info.target_score`, clamped to unsigned.
+    pub countdown_target_score: u64,
+    /// Raw `countdown_info.completion_progress_percent`; 0 when absent.
+    pub countdown_completion_progress_percent: i32,
+    /// `play_info.play_id`, raw; 0 when absent.
+    pub play_id: i64,
+    /// Raw `play_info.play_scene` enum value.
+    pub play_scene: i32,
+    /// `play_info.score`, clamped to unsigned.
+    pub play_score: u64,
+    /// Raw `play_info.rank`; kept as the wire value.
+    pub play_rank: i32,
+    /// `play_info.target_score`, clamped to unsigned.
+    pub play_target_score: u64,
+    /// Raw `play_info.user_tag` enum value.
+    pub play_user_tag: i32,
+    pub icon_name: String,
+    pub animation_name: String,
+    pub ticket_ui_style: String,
+    /// Raw `completion_progress_percent`; meaning unconfirmed beyond its
+    /// wire value.
+    pub completion_progress_percent: i32,
+    /// Raw `top_guest_rank`; kept as the wire value.
+    pub top_guest_rank: i32,
+    pub ticket_ui_style_v2: String,
+}
+
+/// A link-microphone fan-ticket room notice (`WebcastLinkMicFanTicketMethod`).
+///
+/// The scalars of `fan_ticket_room_notice` are flattened (0/empty when the
+/// block is absent) and `play_scene`/`score_type` stay raw numbers.
+/// `user_fan_tickets` is capped at [`MAX_FAN_TICKET_USERS_PER_EVENT`]. There
+/// is no nested `User` message, so [`LiveEvent::user`] is `None`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LinkMicFanTicketEvent {
+    /// `total_linkmic_fan_ticket`, clamped to unsigned.
+    pub total_linkmic_fan_ticket: u64,
+    /// Raw `match_id`; kept signed.
+    pub match_id: i64,
+    /// Raw `event_time` in server-defined units.
+    pub event_time: i64,
+    /// Wire `fan_ticket_icon_url` string, verbatim; empty when absent.
+    pub fan_ticket_icon_url: String,
+    /// Raw `play_id`; kept signed.
+    pub play_id: i64,
+    /// Raw `play_scene` enum value.
+    pub play_scene: i32,
+    /// Raw `version`; kept signed.
+    pub version: i64,
+    /// Raw `score_type` enum value.
+    pub score_type: i32,
+    /// `user_fan_ticket` rows, capped.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub user_fan_tickets: Vec<LinkMicFanTicketUser>,
+}
+
+/// One gallery-progress entry of a [`GiftPanelUpdateEvent`]: a single key of
+/// `gallery_data.progress` (`TitleData`), flattened.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GiftPanelGalleryProgressEntry {
+    /// Map key; kept signed.
+    pub key: i64,
+    /// `goal_count`, clamped to unsigned.
+    pub goal_count: u64,
+    /// `current_sponsor_id`, raw; kept signed.
+    pub current_sponsor_id: i64,
+}
+
+/// One goal-progress entry of a [`GiftPanelUpdateEvent`]: a single key of
+/// `goal_data.goal_progress` (`Progress`), flattened.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GiftPanelGoalProgressEntry {
+    /// Map key; kept signed.
+    pub key: i64,
+    /// `current_progress`, clamped to unsigned.
+    pub current_progress: u64,
+    /// `target`, clamped to unsigned.
+    pub target: u64,
+    /// Raw `expired_timestamp_in_ms` in server-defined units.
+    pub expired_timestamp_in_ms: i64,
+}
+
+/// One flattened room-based gift of a [`GiftPanelUpdateEvent`]: one `GiftInfo`
+/// from one room's entry in `room_based_gifts`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GiftPanelRoomBasedGiftEntry {
+    /// Map key (room id); kept signed.
+    pub room_id: i64,
+    /// `GiftInfo.id`, raw; kept signed.
+    pub gift_id: i64,
+    /// `GiftInfo.price`, clamped to unsigned.
+    pub price: u64,
+}
+
+/// A gift panel update (`WebcastGiftPanelUpdateMessage`).
+///
+/// This is a bounded summary, not a lossless model of the nested maps: each
+/// map-derived list is sorted by its key for determinism and capped at
+/// [`MAX_GIFT_PANEL_ENTRIES_PER_EVENT`] (the room-based gifts are flattened
+/// to one row per gift, ordered by room key then wire order, under the same
+/// total cap; when truncated the smallest room keys are retained). Anything
+/// beyond the flattened scalars documented on the entry structs remains in
+/// the retained raw envelope.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GiftPanelUpdateEvent {
+    /// Raw `room_id`; kept signed.
+    pub room_id: i64,
+    /// Raw wire `timestamp` in server-defined units.
+    pub timestamp: i64,
+    /// `strategy_context`, verbatim.
+    pub strategy_context: String,
+    /// `gallery_data.period`, raw; 0 when absent.
+    pub gallery_period: i64,
+    /// `gallery_data.end_time_in_ms`, raw; 0 when absent.
+    pub gallery_end_time_in_ms: i64,
+    /// `gallery_data.progress` entries, sorted by key and capped.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub gallery_progress: Vec<GiftPanelGalleryProgressEntry>,
+    /// Raw `goal_data.status`; 0 when absent.
+    pub goal_status: i32,
+    /// `goal_data.goal_progress` entries, sorted by key and capped.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub goal_progress: Vec<GiftPanelGoalProgressEntry>,
+    /// Flattened `room_based_gift_data` gifts, capped in total.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub room_based_gifts: Vec<GiftPanelRoomBasedGiftEntry>,
+}
+
+/// Scene-level hidden gift ids of a [`GiftDynamicRestrictionEvent`], from
+/// `SceneRestriction`. Each list keeps its raw signed gift ids in wire order
+/// and is capped at [`MAX_GIFT_RESTRICTION_GIDS_PER_EVENT`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GiftSceneRestriction {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub normal_hidden_gids: Vec<i64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub match_hidden_gids: Vec<i64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cohost_hidden_gids: Vec<i64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub multiguest_hidden_gids: Vec<i64>,
+}
+
+/// One receiver restriction of a [`GiftDynamicRestrictionEvent`], from
+/// `ReceiverRestriction`. `hidden_gids` keeps its raw signed gift ids in wire
+/// order and is capped at [`MAX_GIFT_RESTRICTION_GIDS_PER_EVENT`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GiftReceiverRestriction {
+    /// Raw `user_id`; kept signed.
+    pub user_id: i64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hidden_gids: Vec<i64>,
+}
+
+/// A dynamic gift restriction (`WebcastGiftDynamicRestrictionMessage`).
+///
+/// When `dynamic_restriction` is absent both fields fall back to `None`/empty
+/// rather than failing the event (proto3 cannot distinguish that case from an
+/// explicitly empty restriction). `receivers` is capped at
+/// [`MAX_GIFT_RESTRICTION_RECEIVERS_PER_EVENT`]; each hidden-gid list is
+/// capped at [`MAX_GIFT_RESTRICTION_GIDS_PER_EVENT`]. `user_id` is a bare
+/// scalar with no nested `User` message, so [`LiveEvent::user`] is `None`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GiftDynamicRestrictionEvent {
+    /// `dynamic_restriction.scenes`; `None` when the block is absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scene_restriction: Option<GiftSceneRestriction>,
+    /// `dynamic_restriction.receivers`, capped.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub receivers: Vec<GiftReceiverRestriction>,
+}
+
 /// The stable, listener-facing event API.
 ///
 /// This type never exposes generated Prost structs, so the schema version can
@@ -560,6 +1185,30 @@ pub enum LiveEvent {
     GoalUpdate(GoalUpdateEvent),
     /// A link-microphone/guest/battle method (`WebcastLinkMicMethod`).
     LinkMic(LinkMicEvent),
+    /// A live intro (`WebcastLiveIntroMessage`).
+    LiveIntro(LiveIntroEvent),
+    /// A barrage/banner message (`WebcastBarrageMessage`).
+    Barrage(BarrageEvent),
+    /// An IM deletion (`WebcastImDeleteMessage`).
+    ImDelete(ImDeleteEvent),
+    /// An unauthorised member (`WebcastUnauthorizedMemberMessage`).
+    UnauthorizedMember(UnauthorizedMemberEvent),
+    /// An access recall (`WebcastAccessRecallMessage`).
+    AccessRecall(AccessRecallEvent),
+    /// A rank text announcement (`WebcastRankTextMessage`).
+    RankText(RankTextEvent),
+    /// A poll (`WebcastPollMessage`).
+    Poll(PollEvent),
+    /// A room verification notice (`WebcastRoomVerifyMessage`).
+    RoomVerify(RoomVerifyEvent),
+    /// A viewer-picks update (`WebcastViewerPicksUpdateMessage`).
+    ViewerPicksUpdate(ViewerPicksUpdateEvent),
+    /// A link-microphone fan-ticket notice (`WebcastLinkMicFanTicketMethod`).
+    LinkMicFanTicket(LinkMicFanTicketEvent),
+    /// A gift panel update (`WebcastGiftPanelUpdateMessage`).
+    GiftPanelUpdate(GiftPanelUpdateEvent),
+    /// A dynamic gift restriction (`WebcastGiftDynamicRestrictionMessage`).
+    GiftDynamicRestriction(GiftDynamicRestrictionEvent),
     /// An event we have no normaliser for. The payload is preserved verbatim so
     /// callers can decode it themselves and so nothing is ever silently lost.
     Unknown {
@@ -588,6 +1237,18 @@ impl LiveEvent {
             Self::Banner(_) => crate::method::IN_ROOM_BANNER,
             Self::GoalUpdate(_) => crate::method::GOAL_UPDATE,
             Self::LinkMic(_) => crate::method::LINK_MIC,
+            Self::LiveIntro(_) => crate::method::LIVE_INTRO,
+            Self::Barrage(_) => crate::method::BARRAGE,
+            Self::ImDelete(_) => crate::method::IM_DELETE,
+            Self::UnauthorizedMember(_) => crate::method::UNAUTHORIZED_MEMBER,
+            Self::AccessRecall(_) => crate::method::ACCESS_RECALL,
+            Self::RankText(_) => crate::method::RANK_TEXT,
+            Self::Poll(_) => crate::method::POLL,
+            Self::RoomVerify(_) => crate::method::ROOM_VERIFY,
+            Self::ViewerPicksUpdate(_) => crate::method::VIEWER_PICKS_UPDATE,
+            Self::LinkMicFanTicket(_) => crate::method::LINK_MIC_FAN_TICKET,
+            Self::GiftPanelUpdate(_) => crate::method::GIFT_PANEL_UPDATE,
+            Self::GiftDynamicRestriction(_) => crate::method::GIFT_DYNAMIC_RESTRICTION,
             Self::Unknown { method, .. } => method,
         }
     }
@@ -604,6 +1265,11 @@ impl LiveEvent {
             Self::Subscribe(event) => Some(&event.user),
             Self::Question(event) => Some(&event.user),
             Self::RoomPin(event) => Some(&event.operator),
+            Self::LiveIntro(event) => Some(&event.user),
+            Self::Barrage(event) => Some(&event.user),
+            // Poll's operator is carried on the event but deliberately not
+            // wired here: its role depends on the content block (see
+            // `PollEvent`).
             Self::RoomUser(_)
             | Self::Envelope(_)
             | Self::Control(_)
@@ -611,6 +1277,16 @@ impl LiveEvent {
             | Self::Banner(_)
             | Self::GoalUpdate(_)
             | Self::LinkMic(_)
+            | Self::ImDelete(_)
+            | Self::UnauthorizedMember(_)
+            | Self::AccessRecall(_)
+            | Self::RankText(_)
+            | Self::Poll(_)
+            | Self::RoomVerify(_)
+            | Self::ViewerPicksUpdate(_)
+            | Self::LinkMicFanTicket(_)
+            | Self::GiftPanelUpdate(_)
+            | Self::GiftDynamicRestriction(_)
             | Self::Unknown { .. } => None,
         }
     }
