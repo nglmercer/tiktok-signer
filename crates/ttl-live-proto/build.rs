@@ -53,7 +53,9 @@ fn main() -> Result<(), Box<dyn Error>> {
         let status = std::process::Command::new(&protoc)
             .arg("--version")
             .status()
-            .map_err(|error| format!("Android requires native protoc (pkg install protobuf): {error}"))?;
+            .map_err(|error| {
+                format!("Android requires native protoc (pkg install protobuf): {error}")
+            })?;
         if !status.success() {
             return Err("native protoc --version failed".into());
         }

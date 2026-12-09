@@ -366,7 +366,7 @@ const LISTEN_SECONDS: u64 = 5;
 /// Event label plus a short human-readable sample, for the few kinds worth showing.
 /// The label borrows from `event` for variants carrying their own method
 /// string (`Wire`/`Unknown`); typed variants return static method names.
-fn describe<'a>(event: &'a LiveEvent) -> (&'a str, Option<String>) {
+fn describe(event: &LiveEvent) -> (&str, Option<String>) {
     match event {
         LiveEvent::Chat(chat) => (
             "chat",

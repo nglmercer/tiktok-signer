@@ -30,7 +30,7 @@ pub(crate) struct RelayTokenIssuer {
 impl RelayTokenIssuer {
     pub(crate) fn new(api_keys: &HashMap<String, String>) -> Self {
         let mut entries: Vec<_> = api_keys.iter().collect();
-        entries.sort_by(|(left, _), (right, _)| left.cmp(right));
+        entries.sort_by_key(|(left, _)| *left);
         let mut material = String::from("ttl-live-relay-v1");
         for (key, customer) in entries {
             material.push_str(&format!(

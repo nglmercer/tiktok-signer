@@ -85,7 +85,7 @@ impl SessionDiscoveryResolver {
         let expired = first
             .as_ref()
             .err()
-            .and_then(|error| refusal(error))
+            .and_then(refusal)
             .map(is_session_expired_refusal)
             .unwrap_or(false);
         if !expired || !self.sessions.is_guest() {

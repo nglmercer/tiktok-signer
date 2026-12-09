@@ -332,7 +332,6 @@ fn question_roundtrip() {
             user: Some(user(7, "Asker")),
             create_from: 2,
             answer_from: 3,
-            ..Default::default()
         }),
         ..Default::default()
     }
@@ -460,7 +459,6 @@ fn banner_roundtrip_uses_only_common_fields() {
             }),
             ..Default::default()
         }),
-        ..Default::default()
     }
     .encode_to_vec();
 
@@ -501,7 +499,6 @@ fn goal_update_roundtrip() {
         indicator: Some(LiveStreamGoalIndicator {
             key: "goal_key".to_owned(),
             op: 1,
-            ..Default::default()
         }),
         goal: Some(LiveStreamGoal {
             id: 77,
@@ -819,7 +816,6 @@ fn barrage_roundtrip() {
                 ("b".to_owned(), "2".to_owned()),
                 ("a".to_owned(), "1".to_owned()),
             ]),
-            ..Default::default()
         }),
         msg_type: 3,
         icon: Some(image("https://cdn.example/icon.webp")),
@@ -846,7 +842,6 @@ fn barrage_roundtrip() {
             background_color: "#fff".to_owned(),
             content: Some(text("NEW")),
             height: 12,
-            ..Default::default()
         }),
         use_marquee: true,
         show_type: 4,
@@ -946,7 +941,6 @@ fn barrage_event_params_are_capped() {
         event: Some(BarrageEventProto {
             event_name: "e".to_owned(),
             params,
-            ..Default::default()
         }),
         ..Default::default()
     }
@@ -1108,7 +1102,6 @@ fn rank_text_roundtrip() {
         rank_type: 4,
         user_enigma_info: Some(RankUserEnigmaInfo {
             is_enigma_mask_on: true,
-            ..Default::default()
         }),
         ..Default::default()
     }
@@ -1153,9 +1146,7 @@ fn poll_option_proto(idx: i32) -> PollOptionInfo {
             nick_name: "Voter".to_owned(),
             avatar_thumb: Some(image("https://cdn.example/voter.webp")),
             vote_count: 3,
-            ..Default::default()
         }],
-        ..Default::default()
     }
 }
 
@@ -1179,7 +1170,6 @@ fn poll_roundtrip() {
             ],
             title: "start title".to_owned(),
             operator: Some(user(9, "Starter")),
-            ..Default::default()
         }),
         poll_basic_info: Some(PollBasicInfo {
             poll_sponsor: "sponsor".to_owned(),
@@ -1198,7 +1188,6 @@ fn poll_roundtrip() {
             time_remain: 120,
             poll_index: 3,
             template_id: 44,
-            ..Default::default()
         }),
         template_content: Some(TemplateContent {
             template_id: 99,
@@ -1207,7 +1196,6 @@ fn poll_roundtrip() {
             poll_kind: 7,
             appeal_status: 2,
             violation_id_str: "viol-1".to_owned(),
-            ..Default::default()
         }),
         ..Default::default()
     }
@@ -1271,7 +1259,6 @@ fn poll_roundtrip() {
             end_type: 3,
             option_list: vec![poll_option_proto(2)],
             operator: Some(user(8, "Ender")),
-            ..Default::default()
         }),
         ..Default::default()
     }
@@ -1295,7 +1282,6 @@ fn poll_roundtrip() {
         update_votes_content: Some(PollUpdateVotesContent {
             option_list: vec![poll_option_proto(4)],
             operator: Some(user(7, "Updater")),
-            ..Default::default()
         }),
         ..Default::default()
     }
@@ -1396,12 +1382,10 @@ fn viewer_picks_roundtrip() {
                         ..Default::default()
                     }),
                     score: 60,
-                    ..Default::default()
                 },
                 GiftPickWithScore {
                     gift_pick: None,
                     score: -3,
-                    ..Default::default()
                 },
             ],
             status: 1,
@@ -1418,7 +1402,6 @@ fn viewer_picks_roundtrip() {
             header_image: Some(ViewerPicksHeaderImage {
                 image: Some(image("https://cdn.example/header.webp")),
                 schema_url: "sslocal://vp".to_owned(),
-                ..Default::default()
             }),
             started_from_auto_start: true,
             ..Default::default()
@@ -1516,7 +1499,6 @@ fn link_mic_fan_ticket_roundtrip() {
                     score: 80,
                     target_score: 100,
                     completion_progress_percent: 80,
-                    ..Default::default()
                 }),
                 play_info: Some(UserPlayInfo {
                     play_id: 66,
@@ -1525,7 +1507,6 @@ fn link_mic_fan_ticket_roundtrip() {
                     rank: 1,
                     target_score: 2000,
                     user_tag: 3,
-                    ..Default::default()
                 }),
                 icon_name: "icon".to_owned(),
                 animation_name: "anim".to_owned(),
@@ -1533,7 +1514,6 @@ fn link_mic_fan_ticket_roundtrip() {
                 completion_progress_percent: 75,
                 top_guest_rank: 2,
                 ticket_ui_style_v2: "style2".to_owned(),
-                ..Default::default()
             }],
             total_linkmic_fan_ticket: 9999,
             match_id: 123,
@@ -1543,7 +1523,6 @@ fn link_mic_fan_ticket_roundtrip() {
             play_scene: 2,
             version: 3,
             score_type: 4,
-            ..Default::default()
         }),
         ..Default::default()
     }
@@ -1632,7 +1611,6 @@ fn gift_panel_update_roundtrip() {
                     TitleData {
                         goal_count: 5,
                         current_sponsor_id: -7,
-                        ..Default::default()
                     },
                 ),
                 (
@@ -1640,13 +1618,11 @@ fn gift_panel_update_roundtrip() {
                     TitleData {
                         goal_count: 3,
                         current_sponsor_id: 42,
-                        ..Default::default()
                     },
                 ),
             ]),
             period: 3600,
             end_time_in_ms: 1_700_003_600_000,
-            ..Default::default()
         }),
         goal_data: Some(GoalData {
             status: 1,
@@ -1656,44 +1632,27 @@ fn gift_panel_update_roundtrip() {
                     current_progress: 40,
                     target: 100,
                     expired_timestamp_in_ms: 1_700_000_000_000,
-                    ..Default::default()
                 },
             )]),
-            ..Default::default()
         }),
         room_based_gift_data: Some(RoomBasedGiftData {
             room_based_gifts: HashMap::from([
                 (
                     200,
                     RoomBasedGifts {
-                        gift_info: vec![GiftInfo {
-                            id: 1,
-                            price: 10,
-                            ..Default::default()
-                        }],
-                        ..Default::default()
+                        gift_info: vec![GiftInfo { id: 1, price: 10 }],
                     },
                 ),
                 (
                     100,
                     RoomBasedGifts {
                         gift_info: vec![
-                            GiftInfo {
-                                id: 2,
-                                price: -5,
-                                ..Default::default()
-                            },
-                            GiftInfo {
-                                id: 3,
-                                price: 30,
-                                ..Default::default()
-                            },
+                            GiftInfo { id: 2, price: -5 },
+                            GiftInfo { id: 3, price: 30 },
                         ],
-                        ..Default::default()
                     },
                 ),
             ]),
-            ..Default::default()
         }),
         strategy_context: "ctx-1".to_owned(),
         ..Default::default()
@@ -1774,10 +1733,8 @@ fn gift_panel_entries_are_capped() {
                             ..Default::default()
                         })
                         .collect(),
-                    ..Default::default()
                 },
             )]),
-            ..Default::default()
         }),
         ..Default::default()
     }
@@ -1806,21 +1763,17 @@ fn gift_dynamic_restriction_roundtrip() {
                 match_hidden_gids: vec![3],
                 cohost_hidden_gids: vec![],
                 multiguest_hidden_gids: vec![4, 5],
-                ..Default::default()
             }),
             receivers: vec![
                 ReceiverRestriction {
                     user_id: 31,
                     hidden_gids: vec![9, 10],
-                    ..Default::default()
                 },
                 ReceiverRestriction {
                     user_id: -7,
                     hidden_gids: vec![],
-                    ..Default::default()
                 },
             ],
-            ..Default::default()
         }),
         ..Default::default()
     }
@@ -1870,10 +1823,8 @@ fn gift_dynamic_restriction_lists_are_capped() {
                 .map(|i| ReceiverRestriction {
                     user_id: i,
                     hidden_gids: gids.clone(),
-                    ..Default::default()
                 })
                 .collect(),
-            ..Default::default()
         }),
         ..Default::default()
     }
@@ -1902,11 +1853,7 @@ fn gift_dynamic_restriction_lists_are_capped() {
 }
 
 fn player(user_id: i64, room_id: i64) -> Player {
-    Player {
-        user_id,
-        room_id,
-        ..Default::default()
-    }
+    Player { user_id, room_id }
 }
 
 fn battle_setting() -> BattleSetting {
@@ -1943,7 +1890,6 @@ fn battle_user_info(user_id: i64, nick_name: &str) -> BattleUserInfo {
             room_id: 1001,
             invitation_role: 1,
             avatar_thumb: Some(image("https://cdn.example/battle-user.webp")),
-            ..Default::default()
         }),
         ..Default::default()
     }
@@ -1959,7 +1905,6 @@ fn army_user(user_id: i64, nickname: &str, score: i64) -> BattleUserArmy {
         user_id_str: user_id.to_string(),
         enigma_score: 3,
         is_enigma: true,
-        ..Default::default()
     }
 }
 
@@ -2032,7 +1977,6 @@ fn link_layer_roundtrip_invite_block_and_secrets_omitted() {
             owner: Some(player(50, 1005)),
             owner_link_mic_id: "lm-owner".to_owned(),
             owner_linker_session_id: "sess-owner".to_owned(),
-            ..Default::default()
         }),
         ..Default::default()
     }
@@ -2213,7 +2157,6 @@ fn link_message_roundtrip_invite_block_and_secrets_omitted() {
             owner_id: 80,
             owner_room_id: 1080,
             link_type: 9,
-            ..Default::default()
         }),
         ..Default::default()
     }
@@ -2272,7 +2215,6 @@ fn link_message_roundtrip_invite_block_and_secrets_omitted() {
             room_id: 2002,
             display_text: Some(text("toast text")),
             leaved_user_id: 32,
-            ..Default::default()
         }),
         ..Default::default()
     }
@@ -2304,19 +2246,15 @@ fn link_mic_layout_state_roundtrip() {
             multi_guest_biz_layout_extra: Some(MultiGuestBizLayoutExtra {
                 just_dance_layout_extra: Some(JustDanceLayoutExtra {
                     just_dance_song_title: "song-a".to_owned(),
-                    ..Default::default()
                 }),
-                ..Default::default()
             }),
             co_host_biz_layout_extra: Some(CoHostBizLayoutExtra {}),
-            ..Default::default()
         }),
         biz_spot_list: vec![BizSpotInfo {
             spot_id: 2,
             pos_identity: Some(PosIdentity {
                 r#type: 3,
                 value: "user-42".to_owned(),
-                ..Default::default()
             }),
             biz_spot_extra: Some(BizSpotExtra {
                 multi_guest_biz_spot_extra: Some(MultiGuestBizSpotExtra {
@@ -2325,14 +2263,11 @@ fn link_mic_layout_state_roundtrip() {
                         dynamic_image_name: "dynamic.gif".to_owned(),
                         user_right_id: 7,
                         right_id: 8,
-                        ..Default::default()
                     }),
                     just_dance_extra: Some(ttl_live_proto::webcast::im::JustDanceExtra {}),
-                    ..Default::default()
                 }),
                 ..Default::default()
             }),
-            ..Default::default()
         }],
         ..Default::default()
     }
@@ -2411,7 +2346,6 @@ fn link_mic_armies_roundtrip() {
                     anchor_id_str: "anchor-20".to_owned(),
                     host_enigma_score: 20,
                     host_enigma_uv: 6,
-                    ..Default::default()
                 },
             ),
             (
@@ -2422,7 +2356,6 @@ fn link_mic_armies_roundtrip() {
                     anchor_id_str: "anchor-10".to_owned(),
                     host_enigma_score: 12,
                     host_enigma_uv: 4,
-                    ..Default::default()
                 },
             ),
         ]),
@@ -2443,7 +2376,6 @@ fn link_mic_armies_roundtrip() {
                 score: 400,
                 user_id_str: "31".to_owned(),
                 enigma_score: 2,
-                ..Default::default()
             }],
             team_total_score: 900,
             user_armies: Some(BattleUserArmies {
@@ -2632,7 +2564,6 @@ fn link_mic_battle_roundtrip() {
                     diamond_score: 80,
                     enigma_score: 8,
                     enigma_uv: 3,
-                    ..Default::default()
                 },
             ),
             (
@@ -2655,7 +2586,6 @@ fn link_mic_battle_roundtrip() {
                 anchor_id_str: "anchor-10".to_owned(),
                 ..Default::default()
             }),
-            ..Default::default()
         }],
         anchors_info: vec![BattleUserInfoWrapper {
             key: 10,
@@ -2667,18 +2597,14 @@ fn link_mic_battle_roundtrip() {
                     display_id: "host10".to_owned(),
                     room_id: 1001,
                     invitation_role: 1,
-                    ..Default::default()
                 }),
                 tags: vec![BattleRivalTag::default()],
-                ..Default::default()
             }),
-            ..Default::default()
         }],
         bubble_text: "go!".to_owned(),
         supported_actions: vec![SupportedActionsWrapper {
             key: 10,
             value: true,
-            ..Default::default()
         }],
         battle_combo_v2: HashMap::from([(
             10,
@@ -2696,12 +2622,10 @@ fn link_mic_battle_roundtrip() {
         team_member: vec![TeamUsersInfo {
             team_id: 1,
             user_id: vec![10, -20],
-            ..Default::default()
         }],
         invitees_gift_permission_type: vec![BattleInviteeGiftPermission {
             user_id: 20,
             gift_permission_type: 3,
-            ..Default::default()
         }],
         action_by_user_id: 42,
         team_battle_result: vec![BattleTeamResult {
@@ -2711,13 +2635,11 @@ fn link_mic_battle_roundtrip() {
                 score: 800,
                 user_id_str: "10".to_owned(),
                 enigma_score: 8,
-                ..Default::default()
             }],
             result: 1,
             total_score: 800,
             total_enigma_score: 8,
             total_enigma_uv: 3,
-            ..Default::default()
         }],
         team_armies: vec![BattleTeamUserArmies {
             team_id: 1,
@@ -2824,7 +2746,6 @@ fn link_mic_battle_collections_are_capped() {
                         .collect(),
                     ..Default::default()
                 }),
-                ..Default::default()
             })
             .collect(),
         battle_combo_v2: (0..MAX_BATTLE_ENTRIES_PER_EVENT as i64 + 1)
@@ -2833,7 +2754,6 @@ fn link_mic_battle_collections_are_capped() {
         team_member: vec![TeamUsersInfo {
             team_id: 1,
             user_id: (0..MAX_BATTLE_USERS_PER_EVENT as i64 + 3).collect(),
-            ..Default::default()
         }],
         invitees_gift_permission_type: (0..MAX_BATTLE_ENTRIES_PER_EVENT + 1)
             .map(|user_id| BattleInviteeGiftPermission {
@@ -2909,7 +2829,6 @@ fn link_mic_battle_item_card_roundtrip() {
             }),
             anchor_id: 10,
             display_content: Some(text("strike!")),
-            ..Default::default()
         }),
         ..Default::default()
     }
@@ -2951,7 +2870,6 @@ fn link_mic_battle_item_card_roundtrip() {
         award_card_notice: Some(AwardCardNotice {
             display_content: Some(text("you got a card")),
             awarded_users: vec![battle_user_info(31, "FanA"), battle_user_info(32, "FanB")],
-            ..Default::default()
         }),
         ..Default::default()
     }
@@ -3043,7 +2961,6 @@ fn link_mic_battle_item_card_roundtrip() {
             affected_anchor_pairs: vec![AnchorPair {
                 source_anchor_id: 10,
                 target_anchor_id: 20,
-                ..Default::default()
             }],
             effect_type: 4,
             ..Default::default()
@@ -3126,7 +3043,6 @@ fn link_mic_battle_task_roundtrip() {
             from_user_id: 31,
             prompt_key: "task-key".to_owned(),
             log_id: "log-9".to_owned(),
-            ..Default::default()
         }),
         battle_id: 900,
         ..Default::default()
@@ -3176,7 +3092,6 @@ fn link_mic_battle_task_roundtrip() {
                 preview_start_timestamp: 1_000,
                 ..Default::default()
             }),
-            ..Default::default()
         }),
         task_update: Some(BattleTaskUpdate {
             progress: 99,
@@ -3204,7 +3119,6 @@ fn link_mic_battle_task_roundtrip() {
             result: 2,
             reward_start_time: 200,
             reward_start_timestamp: 2_000,
-            ..Default::default()
         }),
         battle_id: 902,
         ..Default::default()
@@ -3227,7 +3141,6 @@ fn link_mic_battle_task_roundtrip() {
                 ..Default::default()
             }),
             status: 1,
-            ..Default::default()
         }),
         battle_id: 903,
         ..Default::default()
@@ -3338,7 +3251,6 @@ fn link_state_spot_proto(spot_id: i32) -> SpotInfo {
         pos_identity: Some(PosIdentity {
             r#type: 1,
             value: format!("rtc-{spot_id}"),
-            ..Default::default()
         }),
         multi_guest_spot_extra: Some(MultiGuestSpotExtra {
             is_enlarged: true,
@@ -3350,7 +3262,6 @@ fn link_state_spot_proto(spot_id: i32) -> SpotInfo {
             is_enlarged: false,
             content_type: 4,
             pre_enlarge_spot_id: 8,
-            ..Default::default()
         }),
         ..Default::default()
     }
@@ -3383,7 +3294,6 @@ fn link_state_roundtrip() {
                 is_enlarge_mode: 3,
                 disable_match_component: true,
                 rematch_spot_id: 9,
-                ..Default::default()
             }),
             ..Default::default()
         }),
@@ -3391,7 +3301,6 @@ fn link_state_roundtrip() {
             user: Some(Player {
                 room_id: 100,
                 user_id: 42,
-                ..Default::default()
             }),
             linkmic_id: "lm-1".to_owned(),
             pos: Some(MicPositionData {
@@ -3399,9 +3308,7 @@ fn link_state_roundtrip() {
                 link: Some(LinkPosition {
                     position: 2,
                     opt: 5,
-                    ..Default::default()
                 }),
-                ..Default::default()
             }),
             linked_time_nano: 1_700_000_000,
             online_user_state: 1,
@@ -3409,24 +3316,18 @@ fn link_state_roundtrip() {
             video_muted: 1,
             rtc_connection: 1,
             network_state: 2,
-            avatar: Some(AvatarState {
-                avatar_id: 77,
-                ..Default::default()
-            }),
+            avatar: Some(AvatarState { avatar_id: 77 }),
             linker_session_id: "sess-1".to_owned(),
-            ..Default::default()
         }],
         client_send_time: 1_700_000_100,
         state_type: 10,
         background: Some(BackGroundImageState {
             sticker_id: "sticker-1".to_owned(),
-            ..Default::default()
         }),
         wallpaper_url: "https://cdn.example/wall.webp".to_owned(),
         ui_pos: vec![PosIdentity {
             r#type: 3,
             value: "42".to_owned(),
-            ..Default::default()
         }],
         spot_list: vec![link_state_spot_proto(2)],
         audio_muted_remote_channels: vec![-1, 55],
@@ -3565,7 +3466,6 @@ fn access_control_roundtrip() {
             captcha_record_id: 987_654_321,
             room_id: 555,
             verify_duration_in_sec: 120,
-            ..Default::default()
         }),
         ..Default::default()
     }
@@ -3596,7 +3496,6 @@ fn boost_card_proto(card_id: i64) -> BoostCard {
         m_card_id: card_id,
         task_source: 2,
         task_id: 77,
-        ..Default::default()
     }
 }
 
@@ -3749,12 +3648,10 @@ fn caption_roundtrip() {
             CaptionContent {
                 lang: "en".to_owned(),
                 content: "hello".to_owned(),
-                ..Default::default()
             },
             CaptionContent {
                 lang: "fr".to_owned(),
                 content: "bonjour".to_owned(),
-                ..Default::default()
             },
         ],
         sentence_id: 11,
@@ -3795,7 +3692,6 @@ fn caption_contents_are_capped() {
             .map(|_| CaptionContent {
                 lang: "en".to_owned(),
                 content: "x".to_owned(),
-                ..Default::default()
             })
             .collect(),
         ..Default::default()
@@ -3865,7 +3761,6 @@ fn room_notify() -> WebcastRoomNotifyMessage {
             gift_sub_receiver_id: 222,
             anchor_id: 99,
             gift_sub_order_create_time: 333,
-            ..Default::default()
         }),
         ..Default::default()
     }
@@ -3991,7 +3886,6 @@ fn guide_roundtrip() {
         frequency_rule: Some(GuideMessageFrequencyRule {
             room_show_count: 4,
             day_show_count: 9,
-            ..Default::default()
         }),
         ..Default::default()
     }
@@ -4034,7 +3928,6 @@ fn hourly_winner(user_id: i64) -> HourlyRankRewardInfo {
             }),
             ..Default::default()
         }),
-        ..Default::default()
     }
 }
 
@@ -4130,7 +4023,6 @@ fn marquee_announcement_roundtrip() {
         message_entity: vec![
             MessageEntity {
                 notify: Some(room_notify()),
-                ..Default::default()
             },
             MessageEntity::default(),
         ],
@@ -4198,13 +4090,11 @@ fn msg_detect_roundtrip() {
             detect_p2p_msg: true,
             detect_room_msg: false,
             http_optimize: true,
-            ..Default::default()
         }),
         t_info: Some(TimeInfo {
             client_start_ms: 100,
             api_recv_time_ms: 200,
             api_send_to_goim_ms: 300,
-            ..Default::default()
         }),
         trigger_by: 2,
         from_region: "eu".to_owned(),
@@ -4377,7 +4267,6 @@ fn offline_game(task_id: &str) -> OfflineGameInfo {
         toast_title: "Offline".to_owned(),
         game_id: "game-7".to_owned(),
         task_type: 3,
-        ..Default::default()
     }
 }
 
@@ -4454,7 +4343,6 @@ fn punish_info_proto() -> PunishEventInfo {
         end_time: 1_700_000_100,
         violation_uid_str: "77".to_owned(),
         show_reason: "shown reason".to_owned(),
-        ..Default::default()
     }
 }
 
@@ -4515,18 +4403,15 @@ fn perception_roundtrip() {
                 PerceptionFeedbackOption {
                     id: 1,
                     content_key: "appeal".to_owned(),
-                    ..Default::default()
                 },
                 PerceptionFeedbackOption {
                     id: -2,
                     content_key: "dismiss".to_owned(),
-                    ..Default::default()
                 },
             ],
             policy_tip: 9,
             appeal_popup: 3,
             close_action_text: Some(text("Close")),
-            ..Default::default()
         }),
         punish_info: Some(punish_info_proto()),
         end_time: 999,
@@ -4603,7 +4488,6 @@ fn perception_feedback_options_are_capped() {
                 .map(|id| PerceptionFeedbackOption {
                     id,
                     content_key: "key".to_owned(),
-                    ..Default::default()
                 })
                 .collect(),
             ..Default::default()
@@ -4631,7 +4515,6 @@ fn rank_tab_proto(rank_type: i32) -> RankTabInfo {
         title: "Rank tab".to_owned(),
         title_text: Some(text("Rank tab text")),
         list_lynx_type: 11,
-        ..Default::default()
     }
 }
 
@@ -4651,7 +4534,6 @@ fn rank_update_roundtrip() {
                 content_text: Some(text("animation text")),
                 duration: 5,
                 tile_content: vec![text("tile one"), text("tile two")],
-                ..Default::default()
             }),
             belong_type: 2,
             request_first_show_type: 4,
@@ -4665,11 +4547,9 @@ fn rank_update_roundtrip() {
             class_info: Some(ClassInfo {
                 class_type: 5,
                 star_count: 3,
-                ..Default::default()
             }),
             current_score: 1234,
             list_schema: "sslocal://rank".to_owned(),
-            ..Default::default()
         }],
         group_type: 1,
         op_type: 2,
@@ -4681,17 +4561,14 @@ fn rank_update_roundtrip() {
             union_type: 2,
             rank_type_array: vec![3, 4],
             supported_version: 8,
-            ..Default::default()
         }],
         tab_info: vec![RankListTabInfo {
             tabs: vec![rank_tab_proto(3), rank_tab_proto(4)],
             supported_version: 6,
-            ..Default::default()
         }],
         valid_ranks: Some(ValidRanks {
             is_effect: true,
             rank_types: vec![3, 5],
-            ..Default::default()
         }),
         ..Default::default()
     }
@@ -4924,7 +4801,6 @@ fn standalone_room_notify_flex_setting_is_capped() {
 fn speaker_roundtrip() {
     let payload = WebcastSpeakerMessage {
         common: Some(CommonMessageData::default()),
-        ..Default::default()
     }
     .encode_to_vec();
 
@@ -4953,12 +4829,10 @@ fn sub_pin_event_roundtrip() {
             title: Some(SubPinText {
                 r#type: 1,
                 content: "Card title".to_owned(),
-                ..Default::default()
             }),
             desc: Some(SubPinText {
                 r#type: 2,
                 content: "Card desc".to_owned(),
-                ..Default::default()
             }),
             image: Some(image("https://cdn.example/pin.webp")),
             r#type: 3,
@@ -4970,11 +4844,9 @@ fn sub_pin_event_roundtrip() {
                 desc: Some(SubPinCardText {
                     r#type: 4,
                     content: "Goal desc".to_owned(),
-                    ..Default::default()
                 }),
                 target: 100,
                 progress: 25,
-                ..Default::default()
             }),
             action_schema: "sslocal://sub_pin".to_owned(),
             last_pin_timestamp: 999,
@@ -4985,7 +4857,6 @@ fn sub_pin_event_roundtrip() {
                 image("https://cdn.example/icon2.webp"),
             ],
             pin_source: 5,
-            ..Default::default()
         }),
         ..Default::default()
     }
@@ -5076,24 +4947,20 @@ fn oec_live_shopping_roundtrip() {
             schema: "sslocal://must-not-be-carried-schema".to_owned(),
             platform: 2,
             product_status: 1,
-            ..Default::default()
         }),
         trace_info: Some(TraceInfo {
             operate_time: 987_654,
             arrival_time: 987_655,
             send_time: 987_656,
-            ..Default::default()
         }),
         hot_tags: vec![
             HotTag {
                 product_id: "1001".to_owned(),
                 hot_count: 55,
-                ..Default::default()
             },
             HotTag {
                 product_id: "1002".to_owned(),
                 hot_count: -1,
-                ..Default::default()
             },
         ],
         atmosphere_tag_info: Some(AtmosphereTagInfo {
@@ -5102,20 +4969,16 @@ fn oec_live_shopping_roundtrip() {
                 product_id: "1001".to_owned(),
                 tag_desc: "hot tag".to_owned(),
                 count: 9,
-                ..Default::default()
             }],
             pin_atmosphere_tags: vec![ProductAtmosphereTag {
                 product_id: "1002".to_owned(),
                 tag_desc: "pinned tag".to_owned(),
                 count: 3,
-                ..Default::default()
             }],
-            ..Default::default()
         }),
         live_permission_info: Some(LivePermissionInfo {
             end_time: 777,
             reason: "permission reason".to_owned(),
-            ..Default::default()
         }),
         product_snap_shot: Some(ProductSnapShot {
             product_id: "1001".to_owned(),
@@ -5125,16 +4988,13 @@ fn oec_live_shopping_roundtrip() {
                 width: 640,
                 height: 480,
                 url: "https://cdn.example/cover.webp".to_owned(),
-                ..Default::default()
             }),
             stock_type: 1,
             timestamp: 12_345,
             add_to_cart_button: Some(AddToCartButton {
                 status: 2,
                 click_hint_starling: "must-not-be-carried-starling".to_owned(),
-                ..Default::default()
             }),
-            ..Default::default()
         }),
         pin_card_delay_time: 1500,
         flash_sale_atmosphere_info: vec![FlashSaleAtmosphereInfo {
@@ -5153,12 +5013,10 @@ fn oec_live_shopping_roundtrip() {
                 activity_stock: 3,
                 activity_stock_text: "Only 3 left".to_owned(),
                 total_stock: 100,
-                ..Default::default()
             }),
             pinned_product: true,
             live_only_channel: false,
             creator_limit_type: 4,
-            ..Default::default()
         }],
         card_type: 6,
         billboard_info: Some(BillboardInfo {
@@ -5168,32 +5026,26 @@ fn oec_live_shopping_roundtrip() {
             born_time_ms: "12345".to_owned(),
             billboard_version: 3,
             da_info: HashMap::from([("secret_key".to_owned(), "secret_value".to_owned())]),
-            ..Default::default()
         }),
         billboard_display_result: Some(BillboardDisplayResult {
             billboard_type: 1,
             billboard_id: "bb-1".to_owned(),
             display_result: 2,
-            ..Default::default()
         }),
         dispersion_info: vec![DispersionInfo {
             dispersion_path: 3,
             delay_param: Some(DelayParam {
                 min_delay_ms: 10,
                 max_delay_ms: 20,
-                ..Default::default()
             }),
-            ..Default::default()
         }],
         promotion_info: Some(PromotionInfo {
             promotion_id: "promo-1".to_owned(),
             failed_message: "promotion failed".to_owned(),
             product_ids: vec!["1001".to_owned(), "1002".to_owned()],
-            ..Default::default()
         }),
         campaign_banner_display_result: Some(CampaignBannerDisplayResult {
             campaign_banner_display_result: 2,
-            ..Default::default()
         }),
         campaign_banner_display: Some(CampaignBannerDisplay {
             image_url: "https://cdn.example/campaign.webp".to_owned(),
@@ -5205,11 +5057,9 @@ fn oec_live_shopping_roundtrip() {
                 "campaign_secret_key".to_owned(),
                 "campaign_secret_value".to_owned(),
             )]),
-            ..Default::default()
         }),
         refresh_live_bag_info: Some(RefreshLiveBagInfo {
             refresh_live_bag_types: vec![1, 2],
-            ..Default::default()
         }),
         anchor_pin_card_reset_type: 8,
         voucher: Some(Voucher {
@@ -5219,7 +5069,6 @@ fn oec_live_shopping_roundtrip() {
             live_voucher_type: 4,
             creator_operation_unique_id: "must-not-be-carried".to_owned(),
             voucher_max_face_value: "5".to_owned(),
-            ..Default::default()
         }),
         oec_live_shopping_message_v2: Some(OecLiveShoppingMessageV2 {
             actions: HashMap::from([(
@@ -5228,10 +5077,8 @@ fn oec_live_shopping_roundtrip() {
                     atom_actions: vec![AtomAction {
                         r#type: 7,
                         request_item: Some(Default::default()),
-                        ..Default::default()
                     }],
                     version: 9,
-                    ..Default::default()
                 },
             )]),
             commerce_info: Some(CommerceInfo {
@@ -5240,20 +5087,16 @@ fn oec_live_shopping_roundtrip() {
                     pop_product_id: 1001,
                     pop_card_type: 2,
                     pop_card_id: 33,
-                    ..Default::default()
                 }),
                 popup_window_info: Some(Default::default()),
                 voucher_info: HashMap::from([(2002_i64, Default::default())]),
                 auction_info: Some(Default::default()),
-                ..Default::default()
             }),
             msg_meta: Some(MsgMeta {
                 source_operate_ms: 111_000,
                 server_send_ms: 222_000,
                 reasons: vec!["secret-reason-must-not-be-carried".to_owned()],
-                ..Default::default()
             }),
-            ..Default::default()
         }),
         ..Default::default()
     }
@@ -5452,7 +5295,6 @@ fn oec_live_shopping_lists_are_capped() {
         refresh_live_bag_info: Some(RefreshLiveBagInfo {
             refresh_live_bag_types: (0..MAX_OEC_REFRESH_LIVE_BAG_TYPES_PER_EVENT as i32 + 2)
                 .collect(),
-            ..Default::default()
         }),
         oec_live_shopping_message_v2: Some(OecLiveShoppingMessageV2 {
             actions: (0..MAX_OEC_V2_ACTIONS_PER_EVENT as i64 + 2)
