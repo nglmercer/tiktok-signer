@@ -11,6 +11,15 @@ import { CloudflareSigner, PRODUCT } from './signer.js';
 
 export interface Env {
   API_KEYS?: string;
+  /**
+   * Base64 of the 32-byte HMAC secret shared with RemakeBackend's
+   * `SIGNER_TICKET_SECRET`. When set, `Authorization: Bearer ct1.…`
+   * Cloud-account tickets mint the customer identity:
+   * `POST /api/v3/signer/tickets` on the Cloud (session + plan checked
+   * there, 90 s TTL) issues them; this Worker only verifies. Set as a
+   * Worker secret (`wrangler secret put`), never as a `vars` value.
+   */
+  SIGNER_TICKET_SECRET?: string;
   TTL_SESSION_COOKIE?: string;
   CF_SIGNER_DEBUG?: string;
   ALLOW_UNAUTHENTICATED?: string;
@@ -224,9 +233,14 @@ async function rateLimitResponse(
   const limiter = env.TTL_RATE_LIMIT;
   if (!limiter) return null;
   const ip = request.headers.get('cf-connecting-ip')?.trim() || 'unknown';
+  // Credential-present calls (API key or Cloud-account ticket) are limited
+  // per credential, not per shared egress IP; anonymous demo traffic stays
+  // per-IP. The fingerprint is a hash, never the credential itself.
+  const bearer = (request.headers.get('authorization') ?? '').replace(/^Bearer\s+/i, '');
+  const key = bearer ? `live-cred:${await apiKeyFingerprint(bearer)}` : `live-demo:${ip}`;
   let outcome: RateLimitOutcome;
   try {
-    outcome = await limiter.limit({ key: `live-demo:${ip}`, delta });
+    outcome = await limiter.limit({ key, delta });
   } catch {
     return errorResponse(503, 'RATE_LIMIT_UNAVAILABLE', 'rate limiting is temporarily unavailable', true, RATE_LIMIT_WINDOW_MS);
   }
@@ -239,7 +253,7 @@ async function rateLimitResponse(
 async function discoveryChannels(request: Request, env: Env): Promise<Response> {
   const limited = await rateLimitResponse(request, env, RATE_COST_DISCOVERY);
   if (limited) return limited;
-  const auth = authenticate(request, env);
+  const auth = await authenticate(request, env);
   if (!auth.ok) return auth.response;
 
   const url = new URL(request.url);
@@ -831,7 +845,82 @@ function validateSignedSocketUrl(raw: string, roomId: string): void {
   }
 }
 
+interface AccountTicketClaims {
+  v: number;
+  sub: string;
+  plan: string;
+  iat: number;
+  exp: number;
+  jti: string;
+}
+
+function ticketSecretBytes(env: Env): Uint8Array<ArrayBuffer> | null {
+  const raw = env.SIGNER_TICKET_SECRET?.trim();
+  if (!raw) return null;
+  try {
+    const binary = atob(raw);
+    const bytes = new Uint8Array(new ArrayBuffer(binary.length));
+    for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+    return bytes.length === 32 ? bytes : null;
+  } catch {
+    return null;
+  }
+}
+
+/// Verifies a RemakeBackend `ct1` account ticket: HMAC-SHA256 over
+/// `ct1.<payload>` with the shared secret, then expiry. Mirrors
+/// `crates/cloud-api/src/signer.rs` (`mint`/`verify`) exactly.
+async function verifyAccountTicket(env: Env, token: string): Promise<AccountTicketClaims | null> {
+  const secret = ticketSecretBytes(env);
+  if (!secret) return null;
+  const parts = token.split('.');
+  if (parts.length !== 3 || parts[0] !== 'ct1') return null;
+  const payloadB64 = parts[1] ?? '';
+  const mac = base64UrlDecode(parts[2] ?? '');
+  if (!mac) return null;
+  const key = await crypto.subtle.importKey('raw', secret, { name: 'HMAC', hash: 'SHA-256' }, false, ['verify']);
+  const valid = await crypto.subtle.verify(
+    'HMAC',
+    key,
+    mac as BufferSource,
+    new TextEncoder().encode(`ct1.${payloadB64}`),
+  );
+  if (!valid) return null;
+  const payload = base64UrlDecode(payloadB64);
+  if (!payload) return null;
+  try {
+    const body: unknown = JSON.parse(new TextDecoder().decode(payload));
+    if (!isRecord(body) || body.v !== 1 || typeof body.sub !== 'string' || !body.sub) return null;
+    if (typeof body.exp !== 'number' || !Number.isFinite(body.exp) || body.exp * 1000 <= Date.now()) return null;
+    return {
+      v: 1,
+      sub: body.sub,
+      plan: typeof body.plan === 'string' ? body.plan : 'free',
+      iat: typeof body.iat === 'number' ? body.iat : 0,
+      exp: body.exp,
+      jti: typeof body.jti === 'string' ? body.jti : '',
+    };
+  } catch {
+    return null;
+  }
+}
+
 async function authenticate(request: Request, env: Env): Promise<AuthResult> {
+  // Cloud-account tickets first: a `ct1.…` bearer is never an API key and
+  // never anonymous access. Minting (session, plan, throttle) happened on
+  // RemakeBackend; here we only verify the 90-second ticket.
+  const header = request.headers.get('authorization') ?? '';
+  const bearer = header.startsWith('Bearer ') ? header.slice('Bearer '.length) : '';
+  if (bearer.startsWith('ct1.')) {
+    if (!ticketSecretBytes(env)) {
+      return { ok: false, response: errorResponse(401, 'INVALID_ACCOUNT_TICKET', 'account tickets are not accepted by this deployment', false) };
+    }
+    const claims = await verifyAccountTicket(env, bearer);
+    if (!claims) {
+      return { ok: false, response: errorResponse(401, 'INVALID_ACCOUNT_TICKET', 'account ticket is invalid or expired', false) };
+    }
+    return { ok: true, anonymous: false, customer: `acct:${claims.sub}`, keyFingerprint: `acct:${claims.sub}` };
+  }
   const keys = parseApiKeys(env.API_KEYS);
   if (keys.size === 0) {
     // A workers.dev route is public by default. Unlike the loopback-first Rust broker, anonymous
@@ -842,13 +931,12 @@ async function authenticate(request: Request, env: Env): Promise<AuthResult> {
       response: errorResponse(
         401,
         'AUTHENTICATION_REQUIRED',
-        'API_KEYS must be configured, or ALLOW_UNAUTHENTICATED must explicitly be true',
+        'API_KEYS or a SIGNER_TICKET_SECRET-verified account ticket must be configured, or ALLOW_UNAUTHENTICATED must explicitly be true',
         false,
       ),
     };
   }
-  const header = request.headers.get('authorization') ?? '';
-  const token = header.startsWith('Bearer ') ? header.slice('Bearer '.length) : '';
+  const token = bearer;
   if (!token) {
     return { ok: false, response: errorResponse(401, 'AUTHENTICATION_REQUIRED', 'authentication is required', false) };
   }
@@ -860,13 +948,13 @@ async function authenticate(request: Request, env: Env): Promise<AuthResult> {
 
 async function authenticateRelayToken(env: Env, token: string, uniqueId: string): Promise<AuthResult> {
   const keys = parseApiKeys(env.API_KEYS);
-  if (keys.size === 0 && env.ALLOW_UNAUTHENTICATED !== 'true') {
+  if (keys.size === 0 && env.ALLOW_UNAUTHENTICATED !== 'true' && !ticketSecretBytes(env)) {
     return {
       ok: false,
       response: errorResponse(
         401,
         'AUTHENTICATION_REQUIRED',
-        'API_KEYS must be configured, or ALLOW_UNAUTHENTICATED must explicitly be true',
+        'API_KEYS or a SIGNER_TICKET_SECRET-verified account ticket must be configured, or ALLOW_UNAUTHENTICATED must explicitly be true',
         false,
       ),
     };
@@ -921,6 +1009,10 @@ async function apiKeyFingerprint(key: string): Promise<string> {
 }
 
 async function customerForKeyFingerprint(env: Env, fingerprint: string): Promise<string | null> {
+  // Account-ticket customers carry their Cloud user id as the fingerprint;
+  // the relay token's own HMAC (keyed below from the ticket secret) is what
+  // authenticates that binding, so it round-trips without an API key row.
+  if (fingerprint.startsWith('acct:') && ticketSecretBytes(env)) return fingerprint;
   const keys = parseApiKeys(env.API_KEYS);
   if (keys.size === 0) return fingerprint === 'anonymous' ? 'anonymous' : null;
   let matched: string | null = null;
@@ -934,10 +1026,11 @@ const relayTokenKeys = new Map<string, Promise<CryptoKey>>();
 
 function relayTokenKey(env: Env): Promise<CryptoKey> {
   // Deriving the HMAC key from the configured key material keeps tokens valid across isolates
-  // without storing long-lived relay credentials in a database. Keyless deployments use a public
-  // fixed derivation, but authenticateRelayToken accepts those tokens only when anonymous access
+  // without storing long-lived relay credentials in a database. Account-ticket deployments key
+  // relay tokens from the ticket secret (never the public `anonymous` fallback, which would let
+  // anyone forge a relay token); the anonymous fallback is accepted only when anonymous access
   // was explicitly enabled.
-  const material = `ttl-live-relay-v1\n${env.API_KEYS ?? 'anonymous'}`;
+  const material = `ttl-live-relay-v1\n${env.API_KEYS ?? env.SIGNER_TICKET_SECRET ?? 'anonymous'}`;
   const cached = relayTokenKeys.get(material);
   if (cached) return cached;
   const key = crypto.subtle.importKey(
