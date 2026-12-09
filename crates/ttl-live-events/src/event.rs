@@ -54,6 +54,19 @@ pub const MAX_GIFT_RESTRICTION_RECEIVERS_PER_EVENT: usize = 32;
 /// Upper bound on each hidden-gid list in a gift dynamic restriction.
 pub const MAX_GIFT_RESTRICTION_GIDS_PER_EVENT: usize = 64;
 
+/// Upper bound on the biz spots carried by a single link-mic layout state.
+pub const MAX_LINK_MIC_LAYOUT_SPOTS_PER_EVENT: usize = 32;
+
+/// Upper bound on each top-level battle list (army entries, team armies,
+/// results, combos, anchors, supported actions, team members, permissions)
+/// in a link-mic armies/battle event. Map-derived lists are sorted by key
+/// before capping, so truncated lists keep the smallest keys.
+pub const MAX_BATTLE_ENTRIES_PER_EVENT: usize = 32;
+
+/// Upper bound on each nested per-user list inside a battle summary (army
+/// users, team users, team member ids).
+pub const MAX_BATTLE_USERS_PER_EVENT: usize = 32;
+
 /// Upper bound on pieces read from one `Text` block when extracting its string
 /// form. Pieces past the cap are ignored; the text is never truncated into a
 /// misleading shorter value silently — see the normaliser's docs.
@@ -1151,6 +1164,732 @@ pub struct GiftDynamicRestrictionEvent {
     pub receivers: Vec<GiftReceiverRestriction>,
 }
 
+/// Bounded scalar summary of the one content block present on a
+/// [`LinkLayerEvent`], when any is.
+///
+/// `block` is the snake_case wire field name (e.g. `"invite_content"`). At
+/// most one block is summarised: when several are present the first in
+/// wire-field order wins (the same first-wins rule as pinned messages and
+/// polls) and the rest remain in the retained raw envelope. The
+/// `primary_*` fields are the block's subject player (owner, applier,
+/// invitor, permiter, operator, leaver, offliner, joiner or sender, as
+/// applicable to the block); `secondary_*` is the other named player
+/// (invitee, applier, operator, first leaver or receiver) when the block
+/// names two. Fields a block does not carry stay 0/empty/false. RTC extra
+/// info, RTC tokens and engine configs are credential-bearing and are
+/// never carried here.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LinkLayerContentSummary {
+    /// Snake-case wire field name of the summarised block.
+    pub block: String,
+    /// Subject player `user_id`; 0 when the block names no single player.
+    pub primary_user_id: i64,
+    /// Subject player `room_id`; 0 when absent.
+    pub primary_room_id: i64,
+    /// Other named player `user_id`; 0 when the block names only one.
+    pub secondary_user_id: i64,
+    /// Other named player `room_id`; 0 when absent.
+    pub secondary_room_id: i64,
+    pub link_mic_id: String,
+    pub secondary_link_mic_id: String,
+    pub linker_session_id: String,
+    /// Raw reason code for the block (`finish_reason`, `leave_reason` or
+    /// `kickout_reason`, widened); meaning depends on `block`.
+    pub reason: i64,
+    /// Raw agree/reply status (`reply_status` or `agree_status`); meaning
+    /// depends on `block`.
+    pub reply_status: i32,
+    /// Raw block type (`LinkListChangeContent.type`, join-group `type`, or
+    /// the link-envelope payload `message_type`); meaning depends on `block`.
+    pub content_type: i32,
+    /// Raw `permit_group_type`; only meaningful for `permit_group_content`.
+    pub permit_group_type: i32,
+    /// `InviteContent.is_owner`; false for every other block.
+    pub is_owner: bool,
+    /// `CancelInviteContent.invite_seq_id`; only meaningful for that block.
+    pub invite_seq_id: i64,
+    /// Group channel id from the block's group user / group player.
+    pub group_channel_id: i64,
+    /// `LeaveJoinGroupContent.leave_source`, verbatim.
+    pub leave_source: String,
+    /// `BusinessContent.over_length`; only meaningful for `business_content`.
+    pub over_length: i64,
+    /// Whether `business_content.multi_live_content` was present.
+    pub has_multi_live_content: bool,
+    /// Whether `business_content.cohost_content` was present.
+    pub has_cohost_content: bool,
+    /// Number of spots in the block's `spot_list`; 0 when it carries none.
+    pub spot_count: u64,
+    /// Number of entries in the block's `content_pos`; 0 when absent.
+    pub content_pos_count: u64,
+    /// Total users across an `AllListUser` block's four lists
+    /// (linked + applied + invited + ready); 0 when absent.
+    pub list_user_count: u64,
+    /// Number of channel users in a `GroupChannelAllUser` block; 0 when absent.
+    pub group_user_count: u64,
+}
+
+/// A link-layer message (`WebcastLinkLayerMessage`).
+///
+/// This is a bounded summary, not a lossless model of the many large
+/// nested content blocks: the top-level scalars are flattened, `content`
+/// identifies the one block summarised (see [`LinkLayerContentSummary`]),
+/// and omitted detail remains in the retained raw envelope. All
+/// enum-shaped codes stay raw numbers; ids stay signed. There is no single
+/// primary `User` across these blocks, so [`LiveEvent::user`] is `None`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LinkLayerEvent {
+    /// Raw `message_type` enum value (`im.LinkLayerMessageType`).
+    pub message_type: i32,
+    /// Raw `channel_id`; kept signed.
+    pub channel_id: i64,
+    /// Raw `scene` enum value (`linkmic.common.Scene`).
+    pub scene: i32,
+    pub source: String,
+    /// Wire `centerized_idc` (sic), verbatim.
+    pub centerized_idc: String,
+    /// Raw `rtc_room_id`; kept signed. An identifier, never a credential.
+    pub rtc_room_id: i64,
+    /// Raw `version`; kept signed.
+    pub version: i64,
+    /// Raw `linker_mode` enum value (`linkmic.common.LinkerMode`).
+    pub linker_mode: i32,
+    pub wait_cross_data: bool,
+    /// Summary of the first content block present, when any arrived.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content: Option<LinkLayerContentSummary>,
+}
+
+/// Bounded scalar summary of the one content block present on a
+/// [`LinkMessageEvent`], when any is.
+///
+/// `block` is the snake_case wire field name (e.g. `"invite_content"`).
+/// When several blocks are present the first in wire-field order wins and
+/// the rest remain in the raw envelope. Only safe scalar fields are
+/// summarised: RTC ext info (and its map), linkmic access blobs, nested
+/// `User` messages and the free-form `update_info` map are never carried.
+/// Fields a block does not carry stay 0/empty/false; their meaning depends
+/// on `block` as documented per field.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LinkMessageContentSummary {
+    /// Snake-case wire field name of the summarised block.
+    pub block: String,
+    pub from_user_id: i64,
+    pub from_room_id: i64,
+    pub to_user_id: i64,
+    /// Block subject user id (owner, leaver, muted user, toast target,
+    /// mic-index user, media-change anchor or random-match user).
+    pub user_id: i64,
+    /// Block subject room id (owner room, toast room or media-change room).
+    pub room_id: i64,
+    /// Raw `link_type`; meaning depends on `block`.
+    pub link_type: i64,
+    /// Raw `action_id` (invite/reply/cancel blocks).
+    pub action_id: i64,
+    /// Raw `reply_status` (reply block).
+    pub reply_status: i32,
+    /// Raw `cancel_type` (cancel block).
+    pub cancel_type: i32,
+    /// Raw `kickout_reason` (kick-out block).
+    pub kickout_reason: i32,
+    /// Raw `leave_reason` (leave block).
+    pub leave_reason: i64,
+    /// Raw `mute_status` (mute block).
+    pub mute_status: i32,
+    /// Raw `op` (media-change and mic-index-update blocks).
+    pub op: i32,
+    /// Raw `change_scene` (media-change block).
+    pub change_scene: i32,
+    /// Raw `mic_idx` (mic-index-update block).
+    pub mic_idx: i64,
+    /// Raw `linkmic_id_str` (leave and system-kick-out blocks).
+    pub link_mic_id_str: String,
+    /// Raw `match_id` (random-match block), verbatim.
+    pub match_id: String,
+    /// Raw `invite_type` (random-match block).
+    pub invite_type: i64,
+    /// Raw `source_type` (random-match and reply blocks).
+    pub source_type: i64,
+    /// Raw `group_channel_id` (random-match block).
+    pub group_channel_id: i64,
+    /// Raw `inner_channel_id` (random-match block).
+    pub inner_channel_id: i64,
+    /// Raw `play_type` (random-match block).
+    pub play_type: i32,
+    /// Raw `reset_point_after_leave` (update-user-setting block).
+    pub reset_point_after_leave: i32,
+    /// Total linked/applied/connecting or cohost users named by a
+    /// list-change-shaped block; 0 for blocks that carry no list.
+    pub linked_user_count: u64,
+    /// Best-effort string form of the user-toast `display_text`.
+    pub display_text: String,
+    /// `LinkmicUserToastContent.leaved_user_id`; 0 for other blocks.
+    pub leaved_user_id: i64,
+    /// `LinkerInviteContent.sec_from_user_id`, verbatim.
+    pub sec_from_user_id: String,
+    /// Raw `vendor` (invite block).
+    pub vendor: i32,
+    /// Raw `required_mic_idx` (invite block).
+    pub required_mic_idx: i64,
+    /// Raw `anchor_multi_live_enum` (invite/reply/enter blocks).
+    pub anchor_multi_live_enum: i32,
+}
+
+/// A linker message (`WebcastLinkMessage`).
+///
+/// Bounded summary only: see [`LinkMessageContentSummary`] for the content
+/// block identification and what is deliberately not carried. All
+/// enum-shaped codes stay raw numbers and ids stay signed. Even blocks
+/// naming a `User` are summarised as scalars here, so [`LiveEvent::user`]
+/// is `None`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LinkMessageEvent {
+    /// Raw `message_type`; meaning unconfirmed beyond its wire value.
+    pub message_type: i32,
+    /// Raw `linker_id`; kept signed.
+    pub linker_id: i64,
+    /// Raw `scene`; meaning unconfirmed beyond its wire value.
+    pub scene: i32,
+    /// `extra` (field 200), verbatim.
+    pub extra: String,
+    /// Raw `expire_timestamp` in server-defined units.
+    pub expire_timestamp: i64,
+    /// `transfer_extra` (field 202), verbatim.
+    pub transfer_extra: String,
+    /// Raw `version`; kept signed.
+    pub version: i64,
+    /// Summary of the first content block present, when any arrived.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content: Option<LinkMessageContentSummary>,
+}
+
+/// One biz spot of a [`LinkMicLayoutStateEvent`], normalised from
+/// `BizSpotInfo`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LinkMicLayoutSpot {
+    /// Raw `spot_id`.
+    pub spot_id: i32,
+    /// `pos_identity.type` enum value; 0 when absent.
+    pub pos_identity_type: i32,
+    /// `pos_identity.value`, verbatim; empty when absent. An identifier
+    /// (RTC/live user or stream id), never a credential.
+    pub pos_identity_value: String,
+    /// Whether a multi-guest biz spot extra block was present.
+    pub has_multi_guest_biz_spot_extra: bool,
+    /// Whether a co-host biz spot extra block was present.
+    pub has_co_host_biz_spot_extra: bool,
+    /// Whether the multi-guest sound-ware effect extra was present.
+    pub has_sound_ware_effect_extra: bool,
+    /// `sound_ware_effect_extra.static_image_name`; empty when absent.
+    pub sound_ware_static_image_name: String,
+    /// `sound_ware_effect_extra.dynamic_image_name`; empty when absent.
+    pub sound_ware_dynamic_image_name: String,
+    /// `sound_ware_effect_extra.user_right_id`; 0 when absent.
+    pub sound_ware_user_right_id: i64,
+    /// `sound_ware_effect_extra.right_id`; 0 when absent.
+    pub sound_ware_right_id: i64,
+    /// Whether the (empty) just-dance spot extra block was present.
+    pub has_just_dance_extra: bool,
+}
+
+/// A link-microphone layout state (`WebcastLinkMicLayoutStateMessage`).
+///
+/// `scene` stays raw. `spot_count` is the total spots on the wire before
+/// capping; `spots` is capped at [`MAX_LINK_MIC_LAYOUT_SPOTS_PER_EVENT`]
+/// in wire order. There is no primary `User`, so [`LiveEvent::user`] is
+/// `None`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LinkMicLayoutStateEvent {
+    /// Raw `channel_id`; kept signed.
+    pub channel_id: i64,
+    /// Raw `scene`; meaning unconfirmed beyond its wire value.
+    pub scene: i32,
+    /// Raw `version`; kept signed.
+    pub version: i64,
+    /// Whether `biz_layout_state.multi_guest_biz_layout_extra` was present.
+    pub has_multi_guest_biz_layout_extra: bool,
+    /// Whether `biz_layout_state.co_host_biz_layout_extra` was present.
+    pub has_co_host_biz_layout_extra: bool,
+    /// `just_dance_layout_extra.just_dance_song_title`; empty when absent.
+    pub just_dance_song_title: String,
+    /// Total biz spots on the wire, before the cap is applied to `spots`.
+    pub spot_count: u64,
+    /// `biz_spot_list`, capped at [`MAX_LINK_MIC_LAYOUT_SPOTS_PER_EVENT`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub spots: Vec<LinkMicLayoutSpot>,
+}
+
+/// Flattened battle settings (`battle.BattleSetting`), shared by the
+/// armies, battle and punish-finish events. The nested gift-mode detail
+/// is flattened to its ids/labels; the rest of the setting block remains
+/// in the retained raw envelope. All codes stay raw numbers.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BattleSettingSummary {
+    pub battle_id: i64,
+    pub channel_id: i64,
+    /// Raw `start_time_ms` in server-defined units.
+    pub start_time_ms: i64,
+    /// Raw `end_time_ms` in server-defined units.
+    pub end_time_ms: i64,
+    /// Raw `duration`; unit unconfirmed.
+    pub duration: i32,
+    /// Raw `extra_duration_second`; unit is as named on the wire.
+    pub extra_duration_second: i64,
+    /// Raw `status` enum value.
+    pub status: i32,
+    /// Raw `invite_type` enum value.
+    pub invite_type: i32,
+    /// Raw `battle_type` enum value.
+    pub battle_type: i32,
+    /// Raw `scene` enum value.
+    pub scene: i32,
+    /// Raw `source_type`; kept signed.
+    pub source_type: i64,
+    /// Raw `ice_showdown_setting` enum value.
+    pub ice_showdown_setting: i32,
+    /// Raw `gameplay_option` enum value.
+    pub gameplay_option: i32,
+    /// `gift_mode_meta.gift_id`; 0 when absent.
+    pub gift_mode_gift_id: i64,
+    /// `gift_mode_meta.gift_name_key`; empty when absent.
+    pub gift_mode_gift_name_key: String,
+    /// First usable URL from `gift_mode_meta.gift_icon_image`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gift_mode_gift_icon_url: Option<String>,
+}
+
+/// One contributor row inside a [`BattleArmyEntry`], normalised from
+/// `BattleUserArmy`. Counts are clamped to unsigned via the shared
+/// `count()` rule; ids stay raw signed.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BattleArmyUser {
+    pub user_id: i64,
+    pub user_id_str: String,
+    pub nickname: String,
+    /// `score`, clamped to unsigned.
+    pub score: u64,
+    /// `diamond_score`, clamped to unsigned.
+    pub diamond_score: u64,
+    /// `enigma_score`, clamped to unsigned.
+    pub enigma_score: u64,
+    pub is_enigma: bool,
+    /// First usable URL from `avatar_thumb`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub avatar_url: Option<String>,
+}
+
+/// One anchor's army (`battle.BattleUserArmies`): either a value of the
+/// armies map or a `UserArmiesWrapper` value, keyed by `key` either way.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BattleArmyEntry {
+    /// Map key / wrapper key (anchor id); kept signed.
+    pub key: i64,
+    /// `hostscore`, clamped to unsigned.
+    pub hostscore: u64,
+    pub anchor_id_str: String,
+    /// `host_enigma_score`, clamped to unsigned.
+    pub host_enigma_score: u64,
+    /// `host_enigma_uv`, clamped to unsigned.
+    pub host_enigma_uv: u64,
+    /// Total army users on the wire, before the cap is applied to `users`.
+    pub user_count: u64,
+    /// `user_armies`, capped at [`MAX_BATTLE_USERS_PER_EVENT`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub users: Vec<BattleArmyUser>,
+}
+
+/// One team member row of a battle team summary, normalised from
+/// `live.match.BattleTeamUser`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BattleTeamUserSummary {
+    pub user_id: i64,
+    pub user_id_str: String,
+    /// `score`, clamped to unsigned.
+    pub score: u64,
+    /// `enigma_score`, clamped to unsigned.
+    pub enigma_score: u64,
+}
+
+/// One team's armies (`live.match.BattleTeamUserArmies`), bounded: the
+/// per-team visible-rank map is not carried and remains in the raw
+/// envelope.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BattleTeamArmySummary {
+    pub team_id: i64,
+    /// `team_total_score`, clamped to unsigned.
+    pub team_total_score: u64,
+    /// Raw `host_rank`; kept signed.
+    pub host_rank: i64,
+    /// `team_total_enigma_score`, clamped to unsigned.
+    pub team_total_enigma_score: u64,
+    /// `team_total_enigma_uv`, clamped to unsigned.
+    pub team_total_enigma_uv: u64,
+    /// Total team users on the wire, before capping `team_users`.
+    pub team_user_count: u64,
+    /// `team_user`, capped at [`MAX_BATTLE_USERS_PER_EVENT`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub team_users: Vec<BattleTeamUserSummary>,
+    /// `user_armies.hostscore`, clamped; 0 when the block is absent.
+    pub army_hostscore: u64,
+    /// `user_armies.anchor_id_str`; empty when absent.
+    pub army_anchor_id_str: String,
+    /// `user_armies.host_enigma_score`, clamped; 0 when absent.
+    pub army_host_enigma_score: u64,
+    /// `user_armies.host_enigma_uv`, clamped; 0 when absent.
+    pub army_host_enigma_uv: u64,
+    /// Total nested army users on the wire, before capping `army_users`.
+    pub army_user_count: u64,
+    /// `user_armies.user_armies`, capped at [`MAX_BATTLE_USERS_PER_EVENT`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub army_users: Vec<BattleArmyUser>,
+}
+
+/// Link-microphone battle armies (`WebcastLinkMicArmies`): a score/army
+/// update for a battle, with the trigger that caused it.
+///
+/// Bounded summary only: `armies` (sorted by key) and `team_armies` are
+/// capped at [`MAX_BATTLE_ENTRIES_PER_EVENT`], each nested user list at
+/// [`MAX_BATTLE_USERS_PER_EVENT`]. The fuzzy-display, effect-info and
+/// enigma detail blocks are not modelled and remain in the raw envelope.
+/// No primary `User` is presented, so [`LiveEvent::user`] is `None`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LinkMicArmiesEvent {
+    pub battle_id: i64,
+    /// Raw `channel_id`; kept signed.
+    pub channel_id: i64,
+    /// Raw `send_gift_success_time` in server-defined units.
+    pub send_gift_success_time: i64,
+    /// Raw `update_battle_score_time` in server-defined units.
+    pub update_battle_score_time: i64,
+    /// Raw `trigger_reason` enum value.
+    pub trigger_reason: i32,
+    /// Raw `from_user_id`; kept signed.
+    pub from_user_id: i64,
+    /// Raw `gift_id`; kept signed.
+    pub gift_id: i64,
+    /// `gift_count`, clamped to unsigned.
+    pub gift_count: u64,
+    /// `total_diamond_count`, clamped to unsigned.
+    pub total_diamond_count: u64,
+    /// `repeat_count`, clamped to unsigned.
+    pub repeat_count: u64,
+    pub trigger_critical_strike: bool,
+    pub has_team_match_mvp_sfx: bool,
+    pub log_id: String,
+    /// First usable URL from `gift_icon_image`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gift_icon_image_url: Option<String>,
+    /// `battle_settings`, when sent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub battle_settings: Option<BattleSettingSummary>,
+    /// `armies` map entries, sorted by key and capped.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub armies: Vec<BattleArmyEntry>,
+    /// `team_armies`, capped.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub team_armies: Vec<BattleTeamArmySummary>,
+}
+
+/// One side's result in a [`LinkMicBattleEvent`], from the `battle_result`
+/// map (`battle.BattleResult`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BattleResultSummary {
+    /// Map key; kept signed.
+    pub key: i64,
+    pub user_id: i64,
+    /// Raw `result` enum value.
+    pub result: i32,
+    /// `score`, clamped to unsigned.
+    pub score: u64,
+    /// `diamond_score`, clamped to unsigned.
+    pub diamond_score: u64,
+    /// `enigma_score`, clamped to unsigned.
+    pub enigma_score: u64,
+    /// `enigma_uv`, clamped to unsigned.
+    pub enigma_uv: u64,
+}
+
+/// One anchor info row of a [`LinkMicBattleEvent`], from
+/// `battle.BattleUserInfoWrapper`. The rival tags are not modelled; only
+/// their count is carried.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BattleAnchorSummary {
+    /// Wrapper key; kept signed.
+    pub key: i64,
+    /// `value.user.user_id`; 0 when the user block is absent.
+    pub user_id: i64,
+    /// `value.user.nick_name`; empty when absent.
+    pub nick_name: String,
+    /// `value.user.display_id`; empty when absent.
+    pub display_id: String,
+    /// `value.user.room_id`; 0 when absent.
+    pub room_id: i64,
+    /// Raw `value.user.invitation_role`; 0 when absent.
+    pub invitation_role: i32,
+    /// First usable URL from `value.user.avatar_thumb`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub avatar_url: Option<String>,
+    /// Number of rival tags on the wire (the tags themselves are omitted).
+    pub tag_count: u64,
+}
+
+/// One supported-action row of a [`LinkMicBattleEvent`], from
+/// `battle.SupportedActionsWrapper`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BattleSupportedAction {
+    /// Wrapper key; kept signed.
+    pub key: i64,
+    /// Wire `value`, renamed to its meaning.
+    pub supported: bool,
+}
+
+/// One combo row of a [`LinkMicBattleEvent`], from the `battle_combo_v2`
+/// map (`live.match.BattleComboInfo`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BattleComboSummary {
+    /// Map key; kept signed.
+    pub key: i64,
+    pub user_id: i64,
+    pub user_id_str: String,
+    /// Raw `combo_status`; kept signed.
+    pub combo_status: i64,
+    /// `combo_count`, clamped to unsigned.
+    pub combo_count: u64,
+    pub combo_count_str: String,
+    /// Raw `combo_type` enum value.
+    pub combo_type: i32,
+    /// `combo_icon_url`, verbatim.
+    pub combo_icon_url: String,
+}
+
+/// One team's members in a [`LinkMicBattleEvent`], from `TeamUsersInfo`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BattleTeamMemberSummary {
+    pub team_id: i64,
+    /// Total member ids on the wire, before capping `user_ids`.
+    pub user_count: u64,
+    /// `user_id` list, capped at [`MAX_BATTLE_USERS_PER_EVENT`]; raw signed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub user_ids: Vec<i64>,
+}
+
+/// One invitee gift-permission row of a [`LinkMicBattleEvent`], from
+/// `BattleInviteeGiftPermission`. Note the wire permission type is a plain
+/// `int32` here, unlike the top-level enum on the battle event.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BattleInviteePermissionSummary {
+    pub user_id: i64,
+    /// Raw `gift_permission_type`; kept as the wire value.
+    pub gift_permission_type: i32,
+}
+
+/// One team's result in a [`LinkMicBattleEvent`], from
+/// `live.match.BattleTeamResult`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BattleTeamResultSummary {
+    pub team_id: i64,
+    /// Raw `result`; kept as the wire value.
+    pub result: i32,
+    /// `total_score`, clamped to unsigned.
+    pub total_score: u64,
+    /// `total_enigma_score`, clamped to unsigned.
+    pub total_enigma_score: u64,
+    /// `total_enigma_uv`, clamped to unsigned.
+    pub total_enigma_uv: u64,
+    /// Total team users on the wire, before capping `team_users`.
+    pub user_count: u64,
+    /// `team_user`, capped at [`MAX_BATTLE_USERS_PER_EVENT`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub team_users: Vec<BattleTeamUserSummary>,
+}
+
+/// A link-microphone battle (`WebcastLinkMicBattle`): battle lifecycle
+/// actions (invite/open/finish/...) with army and result summaries.
+///
+/// Bounded summary only — the battle schema is large, so the league maps,
+/// AB-test settings, punish/theme/layout detail, gift-permission detail
+/// beyond the flattened rows, and the `tracking_extra` map are not
+/// modelled and remain in the raw envelope. Every top-level list is
+/// capped at [`MAX_BATTLE_ENTRIES_PER_EVENT`] (map-derived lists sorted
+/// by key first); nested user lists at [`MAX_BATTLE_USERS_PER_EVENT`].
+/// `action` stays a raw number: no battle state machine is invented.
+/// [`LiveEvent::user`] is `None` — a battle concerns several users.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LinkMicBattleEvent {
+    pub battle_id: i64,
+    /// Raw `action` enum value (`im.LinkMicBattle_BattleAction`).
+    pub action: i32,
+    /// Raw top-level `invitee_gift_permission_type` enum value.
+    pub invitee_gift_permission_type: i32,
+    pub bubble_text: String,
+    /// Raw `action_by_user_id`; kept signed.
+    pub action_by_user_id: i64,
+    /// `battle_settings`, when sent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub battle_settings: Option<BattleSettingSummary>,
+    /// `battle_result` entries, sorted by key and capped.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub battle_results: Vec<BattleResultSummary>,
+    /// `armies` wrappers, capped.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub armies: Vec<BattleArmyEntry>,
+    /// `anchors_info` wrappers, capped.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub anchors_info: Vec<BattleAnchorSummary>,
+    /// `supported_actions` wrappers, capped.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub supported_actions: Vec<BattleSupportedAction>,
+    /// `battle_combo_v2` entries, sorted by key and capped.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub battle_combos: Vec<BattleComboSummary>,
+    /// `team_member` rows, capped.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub team_members: Vec<BattleTeamMemberSummary>,
+    /// `invitees_gift_permission_type` rows, capped.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub invitee_permissions: Vec<BattleInviteePermissionSummary>,
+    /// `team_battle_result` rows, capped.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub team_results: Vec<BattleTeamResultSummary>,
+    /// `team_armies` summaries, capped.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub team_armies: Vec<BattleTeamArmySummary>,
+}
+
+/// A link-microphone battle item card (`WebcastLinkMicBattleItemCard`):
+/// battle-card uses and notices (critical strike, smoke, potion, extra
+/// time, ...).
+///
+/// `content_block` identifies the one card block summarised (snake-case
+/// wire field name; first present in wire-field order wins, the rest
+/// remain in the raw envelope). The card's own `*_card_info` detail is
+/// flattened to its scalar identifiers so the many near-identical card
+/// types share one bounded shape; fields a block does not carry stay
+/// 0/empty/false. `msg_type` and `award_reason` stay raw numbers, and
+/// [`LiveEvent::user`] is `None`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LinkMicBattleItemCardEvent {
+    pub battle_id: i64,
+    /// Raw `msg_type` enum value (`im.BattleCardMsgType`).
+    pub msg_type: i32,
+    /// Raw `award_reason`; meaning unconfirmed beyond its wire value.
+    pub award_reason: i32,
+    /// Snake-case wire field name of the summarised card block.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content_block: Option<String>,
+    /// Block `anchor_id` (use-card blocks) or `to_anchor_id`
+    /// (special-effect notice); 0 when the block carries neither.
+    pub card_anchor_id: i64,
+    /// `card_info.to_anchor_id`; 0 when absent.
+    pub card_to_anchor_id: i64,
+    /// `card_info.send_user.user.user_id`; 0 when absent.
+    pub card_send_user_id: i64,
+    /// `card_info.send_user.user.nick_name`; empty when absent.
+    pub card_send_user_nick_name: String,
+    /// `card_info.card_name_key`; empty when absent.
+    pub card_name_key: String,
+    /// First usable URL from `card_info.card_image`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub card_image_url: Option<String>,
+    /// Raw `card_info.send_time_sec` in server-defined units.
+    pub card_send_time_sec: i64,
+    /// Raw `card_info.effect_last_duration`; unit unconfirmed.
+    pub card_effect_last_duration: i64,
+    /// Raw `card_info.effect_time_sec` in server-defined units.
+    pub card_effect_time_sec: i64,
+    /// Best-effort string form of the block's `display_content`.
+    pub card_display_content: String,
+    /// `CardObtainGuide.not_in_use`; only meaningful for `card_obtain_guide`.
+    pub card_obtain_guide_not_in_use: i32,
+    /// Number of `AwardCardNotice.awarded_users`; the users themselves
+    /// are not carried.
+    pub awarded_user_count: u64,
+    /// `SpecialEffectNotice.from_user_id`; 0 for other blocks.
+    pub special_from_user_id: i64,
+    /// `SpecialEffectNotice.score`, clamped to unsigned.
+    pub special_score: u64,
+    /// Raw `effect_type` (special-effect blocks); 0 elsewhere.
+    pub effect_type: i32,
+    /// Number of `affected_anchor_pairs` (special-effect blocks).
+    pub affected_anchor_pair_count: u64,
+    /// `critical_strike_rate_low`; critical-strike/vault-glove blocks.
+    pub critical_strike_rate_low: i64,
+    /// `critical_strike_rate_high`; critical-strike/vault-glove blocks.
+    pub critical_strike_rate_high: i64,
+    /// `multiple`; critical-strike/vault-glove blocks, raw.
+    pub card_multiple: i64,
+    /// `multiple_other`; vault-glove block only, raw.
+    pub card_multiple_other: i64,
+    /// `extra_duration_sec`; extra-time block only, raw.
+    pub extra_duration_sec: i64,
+}
+
+/// A link-microphone battle punish finish
+/// (`WebcastLinkMicBattlePunishFinish`).
+///
+/// `reason` stays raw. The match-punish extra detail block is not modelled
+/// and remains in the raw envelope. `op_uid` is a bare scalar with no
+/// nested `User` message, so [`LiveEvent::user`] is `None`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LinkMicBattlePunishFinishEvent {
+    /// Raw `channel_id`; kept signed.
+    pub channel_id: i64,
+    /// Raw `op_uid`; kept signed.
+    pub op_uid: i64,
+    /// Raw `reason` enum value; 0 is the schema's `TIME_UP`.
+    pub reason: i32,
+    pub battle_id: i64,
+    /// `battle_settings`, when sent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub battle_settings: Option<BattleSettingSummary>,
+}
+
+/// A link-microphone battle task update
+/// (`WebcastLinkmicBattleTaskMessage`, note the wire method's lowercase
+/// `mic`).
+///
+/// `content_block` identifies the one task block summarised (snake-case
+/// wire field name: `start`, `task_update`, `task_settle` or `reward`;
+/// first present in wire-field order wins). The start block's nested
+/// period configs are summarised by counts only; everything else beyond
+/// the flattened scalars remains in the raw envelope. `task_message_type`
+/// and the settle result/status stay raw numbers, and
+/// [`LiveEvent::user`] is `None`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LinkMicBattleTaskEvent {
+    pub battle_id: i64,
+    /// Raw `task_message_type` enum value.
+    pub task_message_type: i32,
+    /// Snake-case wire field name of the summarised task block.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content_block: Option<String>,
+    /// `start.config.preview_start_time` in server-defined units.
+    pub preview_start_time: i64,
+    /// `start.config.preview_start_timestamp` in server-defined units.
+    pub preview_start_timestamp: i64,
+    /// Number of `start.config.preview_config` periods on the wire.
+    pub preview_config_count: u64,
+    /// Number of `start.config.gift_amount_guide` entries on the wire.
+    pub gift_amount_guide_count: u64,
+    /// `task_update.progress`, clamped to unsigned.
+    pub progress: u64,
+    /// Raw `task_update.from_user_id`; kept signed.
+    pub from_user_id: i64,
+    /// `task_update.prompt_key`, falling back to the reward prompt's
+    /// `prompt_key`; empty when neither block was sent.
+    pub prompt_key: String,
+    /// `task_update.log_id`; empty when absent.
+    pub log_id: String,
+    /// Raw `task_settle.result` enum value; 0 elsewhere.
+    pub result: i32,
+    /// Raw `task_settle.reward_start_time` in server-defined units.
+    pub reward_start_time: i64,
+    /// Raw `task_settle.reward_start_timestamp` in server-defined units.
+    pub reward_start_timestamp: i64,
+    /// Raw `reward.status` enum value; 0 elsewhere.
+    pub reward_status: i32,
+}
+
 /// The stable, listener-facing event API.
 ///
 /// This type never exposes generated Prost structs, so the schema version can
@@ -1209,6 +1948,22 @@ pub enum LiveEvent {
     GiftPanelUpdate(GiftPanelUpdateEvent),
     /// A dynamic gift restriction (`WebcastGiftDynamicRestrictionMessage`).
     GiftDynamicRestriction(GiftDynamicRestrictionEvent),
+    /// A link-layer message (`WebcastLinkLayerMessage`).
+    LinkLayer(LinkLayerEvent),
+    /// A linker message (`WebcastLinkMessage`).
+    LinkMessage(LinkMessageEvent),
+    /// A link-microphone layout state (`WebcastLinkMicLayoutStateMessage`).
+    LinkMicLayoutState(LinkMicLayoutStateEvent),
+    /// Link-microphone battle armies (`WebcastLinkMicArmies`).
+    LinkMicArmies(LinkMicArmiesEvent),
+    /// A link-microphone battle (`WebcastLinkMicBattle`).
+    LinkMicBattle(LinkMicBattleEvent),
+    /// A link-microphone battle item card (`WebcastLinkMicBattleItemCard`).
+    LinkMicBattleItemCard(LinkMicBattleItemCardEvent),
+    /// A link-microphone battle punish finish (`WebcastLinkMicBattlePunishFinish`).
+    LinkMicBattlePunishFinish(LinkMicBattlePunishFinishEvent),
+    /// A link-microphone battle task update (`WebcastLinkmicBattleTaskMessage`).
+    LinkMicBattleTask(LinkMicBattleTaskEvent),
     /// An event we have no normaliser for. The payload is preserved verbatim so
     /// callers can decode it themselves and so nothing is ever silently lost.
     Unknown {
@@ -1249,6 +2004,14 @@ impl LiveEvent {
             Self::LinkMicFanTicket(_) => crate::method::LINK_MIC_FAN_TICKET,
             Self::GiftPanelUpdate(_) => crate::method::GIFT_PANEL_UPDATE,
             Self::GiftDynamicRestriction(_) => crate::method::GIFT_DYNAMIC_RESTRICTION,
+            Self::LinkLayer(_) => crate::method::LINK_LAYER,
+            Self::LinkMessage(_) => crate::method::LINK_MESSAGE,
+            Self::LinkMicLayoutState(_) => crate::method::LINK_MIC_LAYOUT_STATE,
+            Self::LinkMicArmies(_) => crate::method::LINK_MIC_ARMIES,
+            Self::LinkMicBattle(_) => crate::method::LINK_MIC_BATTLE,
+            Self::LinkMicBattleItemCard(_) => crate::method::LINK_MIC_BATTLE_ITEM_CARD,
+            Self::LinkMicBattlePunishFinish(_) => crate::method::LINK_MIC_BATTLE_PUNISH_FINISH,
+            Self::LinkMicBattleTask(_) => crate::method::LINKMIC_BATTLE_TASK,
             Self::Unknown { method, .. } => method,
         }
     }
@@ -1287,6 +2050,16 @@ impl LiveEvent {
             | Self::LinkMicFanTicket(_)
             | Self::GiftPanelUpdate(_)
             | Self::GiftDynamicRestriction(_)
+            // Link-layer/battle messages concern several users (or only
+            // bare id scalars); none presents one clear primary User.
+            | Self::LinkLayer(_)
+            | Self::LinkMessage(_)
+            | Self::LinkMicLayoutState(_)
+            | Self::LinkMicArmies(_)
+            | Self::LinkMicBattle(_)
+            | Self::LinkMicBattleItemCard(_)
+            | Self::LinkMicBattlePunishFinish(_)
+            | Self::LinkMicBattleTask(_)
             | Self::Unknown { .. } => None,
         }
     }

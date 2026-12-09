@@ -3,7 +3,10 @@
 //! goal update and link-mic; and for the next group: live intro, barrage,
 //! IM delete, unauthorized member, access recall, rank text, poll, room
 //! verify, viewer picks update, link-mic fan ticket, gift panel update and
-//! gift dynamic restriction. Each test encodes a synthetic prost message and
+//! gift dynamic restriction; and for the link-mic/link-layer/battle group:
+//! link layer, link message, link-mic layout state, link-mic armies,
+//! link-mic battle, battle item card, battle punish finish and battle
+//! task. Each test encodes a synthetic prost message and
 //! asserts the normalised output, following the emote tests' style.
 
 use std::collections::HashMap;
@@ -11,25 +14,37 @@ use std::collections::HashMap;
 use prost::Message;
 use ttl_live_events::{
     decode_event, method, ControlKind, LiveEvent, MAX_BARRAGE_EVENT_PARAMS_PER_EVENT,
-    MAX_FAN_TICKET_USERS_PER_EVENT, MAX_GIFT_PANEL_ENTRIES_PER_EVENT,
-    MAX_GIFT_RESTRICTION_GIDS_PER_EVENT, MAX_GIFT_RESTRICTION_RECEIVERS_PER_EVENT,
-    MAX_GOAL_SUB_GOALS_PER_EVENT, MAX_IM_DELETE_IDS_PER_EVENT, MAX_LINKED_USERS_PER_EVENT,
+    MAX_BATTLE_ENTRIES_PER_EVENT, MAX_BATTLE_USERS_PER_EVENT, MAX_FAN_TICKET_USERS_PER_EVENT,
+    MAX_GIFT_PANEL_ENTRIES_PER_EVENT, MAX_GIFT_RESTRICTION_GIDS_PER_EVENT,
+    MAX_GIFT_RESTRICTION_RECEIVERS_PER_EVENT, MAX_GOAL_SUB_GOALS_PER_EVENT,
+    MAX_IM_DELETE_IDS_PER_EVENT, MAX_LINKED_USERS_PER_EVENT, MAX_LINK_MIC_LAYOUT_SPOTS_PER_EVENT,
     MAX_LIVE_INTRO_BADGES_PER_EVENT, MAX_POLL_OPTIONS_PER_EVENT, MAX_POLL_VOTERS_PER_OPTION,
     MAX_VIEWER_PICKS_PER_EVENT,
 };
 use ttl_live_proto::messages::common::{Text, TextPiece};
 use ttl_live_proto::messages::redenvelope::{MessageRedEnvelopInfo, WebcastEnvelopeMessage};
 use ttl_live_proto::messages::{
-    BarrageEvent as BarrageEventProto, FanTicketRoomNoticeContent, GalleryData, GiftInfo, GoalData,
-    PollBasicInfo, PollEndContent, PollOptionInfo, PollStartContent, PollUpdateVotesContent,
-    Progress, Question, RightLabel, RoomBasedGiftData, RoomBasedGifts, TemplateContent, TitleData,
-    UserCountdownInfo, UserFanTicket, UserPlayInfo, WebcastBarrageMessage, WebcastChatMessage,
-    WebcastControlMessage, WebcastGiftDynamicRestrictionMessage, WebcastGiftPanelUpdateMessage,
-    WebcastImDeleteMessage, WebcastInRoomBannerMessage, WebcastLinkMicFanTicketMethod,
-    WebcastLinkMicMethod, WebcastLiveIntroMessage, WebcastPollMessage, WebcastQuestionNewMessage,
-    WebcastRankTextMessage, WebcastRoomMessage, WebcastRoomPinMessage, WebcastRoomVerifyMessage,
-    WebcastSubNotifyMessage, WebcastUnauthorizedMemberMessage, WebcastViewerPicksUpdateMessage,
+    AnchorPair, AwardCardNotice, BarrageEvent as BarrageEventProto, BattleInviteeGiftPermission,
+    FanTicketRoomNoticeContent, GalleryData, GiftInfo, GoalData, LinkerCreateContent,
+    LinkmicUserToastContent, PollBasicInfo, PollEndContent, PollOptionInfo, PollStartContent,
+    PollUpdateVotesContent, Progress, Question, RightLabel, RoomBasedGiftData, RoomBasedGifts,
+    SpecialEffectNotice, TeamUsersInfo, TemplateContent, TitleData, UseCriticalStrikeCard,
+    UseExtraTimeCard, UseVaultGloveCard, UserCountdownInfo, UserFanTicket, UserPlayInfo,
+    WebcastBarrageMessage, WebcastChatMessage, WebcastControlMessage,
+    WebcastGiftDynamicRestrictionMessage, WebcastGiftPanelUpdateMessage, WebcastImDeleteMessage,
+    WebcastInRoomBannerMessage, WebcastLinkMessage, WebcastLinkMicArmies, WebcastLinkMicBattle,
+    WebcastLinkMicBattleItemCard, WebcastLinkMicBattlePunishFinish, WebcastLinkMicFanTicketMethod,
+    WebcastLinkMicMethod, WebcastLinkmicBattleTaskMessage, WebcastLiveIntroMessage,
+    WebcastPollMessage, WebcastQuestionNewMessage, WebcastRankTextMessage, WebcastRoomMessage,
+    WebcastRoomPinMessage, WebcastRoomVerifyMessage, WebcastSubNotifyMessage,
+    WebcastUnauthorizedMemberMessage, WebcastViewerPicksUpdateMessage,
 };
+use ttl_live_proto::webcast::im::{
+    BizLayoutState, BizSpotExtra, BizSpotInfo, CoHostBizLayoutExtra, JustDanceLayoutExtra,
+    MultiGuestBizLayoutExtra, MultiGuestBizSpotExtra, SoundWareEffectExtra,
+    WebcastLinkMicLayoutStateMessage,
+};
+use ttl_live_proto::webcast::linkmic::common::{PosIdentity, SpotInfo};
 use ttl_live_proto::webcast::message::proto::RankUserEnigmaInfo;
 use ttl_live_proto::webcast::model::base::user::{
     BadgeStruct, ImageBadge, PrivilegeLogExtra, StringBadge, TextBadge, User,
@@ -44,6 +59,25 @@ use ttl_live_proto::webcast::model::gift::model::{
     WebcastGoalUpdateMessage,
 };
 use ttl_live_proto::webcast::model::goal::{GoalPinInfo as GoalPinInfoProto, GoalStats};
+use ttl_live_proto::webcast::model::live::r#match::{
+    BattleBaseUserInfo, BattleBonusConfig, BattleComboInfo, BattlePrompt, BattleRivalTag,
+    BattleTaskGiftAmountGuide, BattleTeamResult, BattleTeamUser, BattleTeamUserArmies,
+    BattleUserInfo, CommonCardInfo, CriticalStrikeCardInfo, ExtraTimeCardInfo, GiftModeMeta,
+    PreviewPeriod, VaultGloveCardInfo,
+};
+use ttl_live_proto::webcast::model::message::battle::{
+    BattleResult, BattleRewardSettle, BattleSetting, BattleTaskSettle, BattleTaskStart,
+    BattleTaskUpdate, BattleUserArmies, BattleUserArmy, BattleUserInfoWrapper,
+    SupportedActionsWrapper, UserArmiesWrapper,
+};
+use ttl_live_proto::webcast::model::message::linkcore::{
+    AllListUser, CreateChannelContent, InviteContent, LeaveContent, LinkLayerListUser,
+    PermitApplyContent, Player, RtcEngineConfig, RtcExtraInfo, WebcastLinkLayerMessage,
+};
+use ttl_live_proto::webcast::model::message::linker::invite_message::LinkerInviteContent;
+use ttl_live_proto::webcast::model::message::linker::reply_message::{
+    LinkerReplyContent, LinkmicInfo,
+};
 use ttl_live_proto::webcast::model::viewer_picks::{
     GiftPick, GiftPickWithScore, ViewerPicksHeaderImage, ViewerPicksInfo,
 };
@@ -1816,6 +1850,1355 @@ fn gift_dynamic_restriction_lists_are_capped() {
     );
 }
 
+fn player(user_id: i64, room_id: i64) -> Player {
+    Player {
+        user_id,
+        room_id,
+        ..Default::default()
+    }
+}
+
+fn battle_setting() -> BattleSetting {
+    BattleSetting {
+        battle_id: 900,
+        start_time_ms: 1_700_000_000,
+        duration: 60,
+        channel_id: 91,
+        status: 1,
+        invite_type: 2,
+        battle_type: 3,
+        extra_duration_second: 15,
+        end_time_ms: 1_700_000_060,
+        scene: 4,
+        source_type: 5,
+        ice_showdown_setting: 6,
+        gameplay_option: 7,
+        gift_mode_meta: Some(GiftModeMeta {
+            gift_id: 77,
+            gift_name_key: "rose_key".to_owned(),
+            gift_icon_image: Some(image("https://cdn.example/rose.webp")),
+            ..Default::default()
+        }),
+        ..Default::default()
+    }
+}
+
+fn battle_user_info(user_id: i64, nick_name: &str) -> BattleUserInfo {
+    BattleUserInfo {
+        user: Some(BattleBaseUserInfo {
+            user_id,
+            nick_name: nick_name.to_owned(),
+            display_id: nick_name.to_lowercase(),
+            room_id: 1001,
+            invitation_role: 1,
+            avatar_thumb: Some(image("https://cdn.example/battle-user.webp")),
+            ..Default::default()
+        }),
+        ..Default::default()
+    }
+}
+
+fn army_user(user_id: i64, nickname: &str, score: i64) -> BattleUserArmy {
+    BattleUserArmy {
+        user_id,
+        score,
+        nickname: nickname.to_owned(),
+        avatar_thumb: Some(image("https://cdn.example/fan.webp")),
+        diamond_score: 10,
+        user_id_str: user_id.to_string(),
+        enigma_score: 3,
+        is_enigma: true,
+        ..Default::default()
+    }
+}
+
+#[test]
+fn link_layer_roundtrip_invite_block_and_secrets_omitted() {
+    let payload = WebcastLinkLayerMessage {
+        message_type: 2,
+        channel_id: -7,
+        scene: 4,
+        source: "source-1".to_owned(),
+        centerized_idc: "idc-1".to_owned(),
+        rtc_room_id: 555,
+        version: 9,
+        linker_mode: 2,
+        wait_cross_data: true,
+        invite_content: Some(InviteContent {
+            invitor: Some(player(42, 1001)),
+            invitee_rtc_ext_info: Some(RtcExtraInfo {
+                live_rtc_engine_config: Some(RtcEngineConfig {
+                    rtc_token: "rtc-secret-token".to_owned(),
+                    rtc_app_id: "rtc-secret-app".to_owned(),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            }),
+            invitor_link_mic_id: "lm-invitor".to_owned(),
+            invitee_link_mic_id: "lm-invitee".to_owned(),
+            is_owner: true,
+            invitee: Some(player(43, 1002)),
+            invitee_linker_session_id: "sess-1".to_owned(),
+            ..Default::default()
+        }),
+        ..Default::default()
+    }
+    .encode_to_vec();
+
+    let event = decode_event(method::LINK_LAYER, &payload);
+    assert_eq!(event.method(), method::LINK_LAYER);
+    let LiveEvent::LinkLayer(layer) = &event else {
+        panic!("expected link layer, got {event:?}");
+    };
+    assert_eq!(layer.message_type, 2, "raw enum code preserved");
+    assert_eq!(layer.channel_id, -7, "raw signed id preserved");
+    assert_eq!(layer.scene, 4);
+    assert_eq!(layer.source, "source-1");
+    assert_eq!(layer.centerized_idc, "idc-1");
+    assert_eq!(layer.rtc_room_id, 555);
+    assert_eq!(layer.version, 9);
+    assert_eq!(layer.linker_mode, 2);
+    assert!(layer.wait_cross_data);
+    let content = layer.content.as_ref().expect("content summary");
+    assert_eq!(content.block, "invite_content");
+    assert_eq!(content.primary_user_id, 42);
+    assert_eq!(content.primary_room_id, 1001);
+    assert_eq!(content.secondary_user_id, 43);
+    assert_eq!(content.secondary_room_id, 1002);
+    assert_eq!(content.link_mic_id, "lm-invitor");
+    assert_eq!(content.secondary_link_mic_id, "lm-invitee");
+    assert_eq!(content.linker_session_id, "sess-1");
+    assert!(content.is_owner);
+    assert!(event.user().is_none());
+    let json = serde_json::to_string(&event).unwrap();
+    assert!(!json.contains("rtc-secret-token"), "{json}");
+    assert!(!json.contains("rtc-secret-app"), "{json}");
+    assert!(json.contains("\"type\":\"link_layer\""), "{json}");
+
+    // Create-channel block: owner is the subject player.
+    let created = WebcastLinkLayerMessage {
+        create_channel_content: Some(CreateChannelContent {
+            owner: Some(player(50, 1005)),
+            owner_link_mic_id: "lm-owner".to_owned(),
+            owner_linker_session_id: "sess-owner".to_owned(),
+            ..Default::default()
+        }),
+        ..Default::default()
+    }
+    .encode_to_vec();
+    let LiveEvent::LinkLayer(created) = decode_event(method::LINK_LAYER, &created) else {
+        panic!("expected link layer");
+    };
+    let content = created.content.as_ref().expect("content summary");
+    assert_eq!(content.block, "create_channel_content");
+    assert_eq!(content.primary_user_id, 50);
+    assert_eq!(content.primary_room_id, 1005);
+    assert_eq!(content.link_mic_id, "lm-owner");
+    assert_eq!(content.linker_session_id, "sess-owner");
+
+    // Permit-apply block: reply status and spots are summarised, the RTC
+    // token is not carried.
+    let permitted = WebcastLinkLayerMessage {
+        permit_apply_content: Some(PermitApplyContent {
+            permiter: Some(player(51, 1006)),
+            permiter_link_mic_id: "lm-permiter".to_owned(),
+            reply_status: 1,
+            applier: Some(player(52, 1007)),
+            applier_link_mic_id: "lm-applier".to_owned(),
+            applier_rtc_token: "apply-token-secret".to_owned(),
+            spot_list: vec![SpotInfo::default(), SpotInfo::default()],
+            applier_linker_session_id: "sess-applier".to_owned(),
+            ..Default::default()
+        }),
+        ..Default::default()
+    }
+    .encode_to_vec();
+    let event = decode_event(method::LINK_LAYER, &permitted);
+    let LiveEvent::LinkLayer(permitted) = &event else {
+        panic!("expected link layer");
+    };
+    let content = permitted.content.as_ref().expect("content summary");
+    assert_eq!(content.block, "permit_apply_content");
+    assert_eq!(content.primary_user_id, 51);
+    assert_eq!(content.secondary_user_id, 52);
+    assert_eq!(content.reply_status, 1);
+    assert_eq!(content.spot_count, 2);
+    assert_eq!(content.linker_session_id, "sess-applier");
+    let json = serde_json::to_string(&event).unwrap();
+    assert!(!json.contains("apply-token-secret"), "{json}");
+
+    // List-change block: type and the four list sizes are summarised.
+    let listed = WebcastLinkLayerMessage {
+        list_change_content: Some(
+            ttl_live_proto::webcast::model::message::linkcore::LinkListChangeContent {
+                r#type: 3,
+                list: Some(AllListUser {
+                    linked_list: vec![LinkLayerListUser {
+                        user: Some(player(60, 1010)),
+                        linkmic_id: "lm-60".to_owned(),
+                        ..Default::default()
+                    }],
+                    applied_list: vec![LinkLayerListUser::default(), LinkLayerListUser::default()],
+                    ..Default::default()
+                }),
+                ..Default::default()
+            },
+        ),
+        ..Default::default()
+    }
+    .encode_to_vec();
+    let LiveEvent::LinkLayer(listed) = decode_event(method::LINK_LAYER, &listed) else {
+        panic!("expected link layer");
+    };
+    let content = listed.content.as_ref().expect("content summary");
+    assert_eq!(content.block, "list_change_content");
+    assert_eq!(content.content_type, 3);
+    assert_eq!(content.list_user_count, 3);
+
+    // Leave block: the reason is carried raw.
+    let left = WebcastLinkLayerMessage {
+        leave_content: Some(LeaveContent {
+            leaver: Some(player(61, 1011)),
+            leave_reason: -4,
+            leaver_linker_session_id: "sess-leaver".to_owned(),
+            ..Default::default()
+        }),
+        ..Default::default()
+    }
+    .encode_to_vec();
+    let LiveEvent::LinkLayer(left) = decode_event(method::LINK_LAYER, &left) else {
+        panic!("expected link layer");
+    };
+    let content = left.content.as_ref().expect("content summary");
+    assert_eq!(content.block, "leave_content");
+    assert_eq!(content.primary_user_id, 61);
+    assert_eq!(content.reason, -4);
+    assert_eq!(content.linker_session_id, "sess-leaver");
+
+    // When several blocks arrive the first in wire-field order wins.
+    let both = WebcastLinkLayerMessage {
+        invite_content: Some(InviteContent {
+            invitor: Some(player(70, 1020)),
+            ..Default::default()
+        }),
+        create_channel_content: Some(CreateChannelContent {
+            owner: Some(player(71, 1021)),
+            ..Default::default()
+        }),
+        ..Default::default()
+    }
+    .encode_to_vec();
+    let LiveEvent::LinkLayer(both) = decode_event(method::LINK_LAYER, &both) else {
+        panic!("expected link layer");
+    };
+    let content = both.content.as_ref().expect("content summary");
+    assert_eq!(content.block, "create_channel_content");
+    assert_eq!(content.primary_user_id, 71);
+
+    let bare = WebcastLinkLayerMessage::default().encode_to_vec();
+    let LiveEvent::LinkLayer(bare) = decode_event(method::LINK_LAYER, &bare) else {
+        panic!("expected link layer");
+    };
+    assert_eq!(bare, ttl_live_events::LinkLayerEvent::default());
+}
+
+#[test]
+fn link_message_roundtrip_invite_block_and_secrets_omitted() {
+    let mut rtc_map = HashMap::new();
+    rtc_map.insert(43_i64, "rtc-map-secret".to_owned());
+    let payload = WebcastLinkMessage {
+        message_type: 2,
+        linker_id: -5,
+        scene: 3,
+        extra: "extra-1".to_owned(),
+        expire_timestamp: 1_700_000_100,
+        transfer_extra: "transfer-1".to_owned(),
+        version: 7,
+        invite_content: Some(LinkerInviteContent {
+            from_user_id: 42,
+            from_room_id: 1001,
+            to_rtc_ext_info: "rtc-ext-secret".to_owned(),
+            vendor: 1,
+            sec_from_user_id: "sec42".to_owned(),
+            to_linkmic_id_str: "lm-to".to_owned(),
+            required_mic_idx: 2,
+            rtc_ext_info_map: rtc_map,
+            anchor_multi_live_enum: 4,
+            ..Default::default()
+        }),
+        ..Default::default()
+    }
+    .encode_to_vec();
+
+    let event = decode_event(method::LINK_MESSAGE, &payload);
+    assert_eq!(event.method(), method::LINK_MESSAGE);
+    let LiveEvent::LinkMessage(link) = &event else {
+        panic!("expected link message, got {event:?}");
+    };
+    assert_eq!(link.message_type, 2);
+    assert_eq!(link.linker_id, -5, "raw signed id preserved");
+    assert_eq!(link.scene, 3);
+    assert_eq!(link.extra, "extra-1");
+    assert_eq!(link.expire_timestamp, 1_700_000_100);
+    assert_eq!(link.transfer_extra, "transfer-1");
+    assert_eq!(link.version, 7);
+    let content = link.content.as_ref().expect("content summary");
+    assert_eq!(content.block, "invite_content");
+    assert_eq!(content.from_user_id, 42);
+    assert_eq!(content.from_room_id, 1001);
+    assert_eq!(content.sec_from_user_id, "sec42");
+    assert_eq!(content.vendor, 1);
+    assert_eq!(content.required_mic_idx, 2);
+    assert_eq!(content.anchor_multi_live_enum, 4);
+    assert!(event.user().is_none());
+    let json = serde_json::to_string(&event).unwrap();
+    assert!(!json.contains("rtc-ext-secret"), "{json}");
+    assert!(!json.contains("rtc-map-secret"), "{json}");
+    assert!(json.contains("\"type\":\"link_message\""), "{json}");
+
+    // Create block: owner scalars are summarised.
+    let created = WebcastLinkMessage {
+        create_content: Some(LinkerCreateContent {
+            owner_id: 80,
+            owner_room_id: 1080,
+            link_type: 9,
+            ..Default::default()
+        }),
+        ..Default::default()
+    }
+    .encode_to_vec();
+    let LiveEvent::LinkMessage(created) = decode_event(method::LINK_MESSAGE, &created) else {
+        panic!("expected link message");
+    };
+    let content = created.content.as_ref().expect("content summary");
+    assert_eq!(content.block, "create_content");
+    assert_eq!(content.user_id, 80);
+    assert_eq!(content.room_id, 1080);
+    assert_eq!(content.link_type, 9);
+
+    // Reply block: linkmic access blobs are not carried.
+    let replied = WebcastLinkMessage {
+        reply_content: Some(LinkerReplyContent {
+            from_user_id: 81,
+            from_room_id: 1081,
+            from_user_linkmic_info: Some(LinkmicInfo {
+                access_key: "access-key-secret".to_owned(),
+                rtc_app_sign: "app-sign-secret".to_owned(),
+                rtc_ext_info: "rtc-info-secret".to_owned(),
+                ..Default::default()
+            }),
+            to_user_id: 82,
+            link_type: 5,
+            reply_status: 1,
+            action_id: 9001,
+            source_type: 6,
+            ..Default::default()
+        }),
+        ..Default::default()
+    }
+    .encode_to_vec();
+    let event = decode_event(method::LINK_MESSAGE, &replied);
+    let LiveEvent::LinkMessage(replied) = &event else {
+        panic!("expected link message");
+    };
+    let content = replied.content.as_ref().expect("content summary");
+    assert_eq!(content.block, "reply_content");
+    assert_eq!(content.from_user_id, 81);
+    assert_eq!(content.to_user_id, 82);
+    assert_eq!(content.link_type, 5);
+    assert_eq!(content.reply_status, 1);
+    assert_eq!(content.action_id, 9001);
+    assert_eq!(content.source_type, 6);
+    let json = serde_json::to_string(&event).unwrap();
+    assert!(!json.contains("access-key-secret"), "{json}");
+    assert!(!json.contains("app-sign-secret"), "{json}");
+    assert!(!json.contains("rtc-info-secret"), "{json}");
+
+    // User-toast block: the display text is rendered via the Text helper.
+    let toasted = WebcastLinkMessage {
+        user_toast_content: Some(LinkmicUserToastContent {
+            user_id: 31,
+            room_id: 2002,
+            display_text: Some(text("toast text")),
+            leaved_user_id: 32,
+            ..Default::default()
+        }),
+        ..Default::default()
+    }
+    .encode_to_vec();
+    let LiveEvent::LinkMessage(toasted) = decode_event(method::LINK_MESSAGE, &toasted) else {
+        panic!("expected link message");
+    };
+    let content = toasted.content.as_ref().expect("content summary");
+    assert_eq!(content.block, "user_toast_content");
+    assert_eq!(content.user_id, 31);
+    assert_eq!(content.room_id, 2002);
+    assert_eq!(content.display_text, "toast text");
+    assert_eq!(content.leaved_user_id, 32);
+
+    let bare = WebcastLinkMessage::default().encode_to_vec();
+    let LiveEvent::LinkMessage(bare) = decode_event(method::LINK_MESSAGE, &bare) else {
+        panic!("expected link message");
+    };
+    assert_eq!(bare, ttl_live_events::LinkMessageEvent::default());
+}
+
+#[test]
+fn link_mic_layout_state_roundtrip() {
+    let payload = WebcastLinkMicLayoutStateMessage {
+        channel_id: -3,
+        scene: 4,
+        version: 9,
+        biz_layout_state: Some(BizLayoutState {
+            multi_guest_biz_layout_extra: Some(MultiGuestBizLayoutExtra {
+                just_dance_layout_extra: Some(JustDanceLayoutExtra {
+                    just_dance_song_title: "song-a".to_owned(),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            }),
+            co_host_biz_layout_extra: Some(CoHostBizLayoutExtra {}),
+            ..Default::default()
+        }),
+        biz_spot_list: vec![BizSpotInfo {
+            spot_id: 2,
+            pos_identity: Some(PosIdentity {
+                r#type: 3,
+                value: "user-42".to_owned(),
+                ..Default::default()
+            }),
+            biz_spot_extra: Some(BizSpotExtra {
+                multi_guest_biz_spot_extra: Some(MultiGuestBizSpotExtra {
+                    sound_ware_effect_extra: Some(SoundWareEffectExtra {
+                        static_image_name: "static.png".to_owned(),
+                        dynamic_image_name: "dynamic.gif".to_owned(),
+                        user_right_id: 7,
+                        right_id: 8,
+                        ..Default::default()
+                    }),
+                    just_dance_extra: Some(ttl_live_proto::webcast::im::JustDanceExtra {}),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            }),
+            ..Default::default()
+        }],
+        ..Default::default()
+    }
+    .encode_to_vec();
+
+    let event = decode_event(method::LINK_MIC_LAYOUT_STATE, &payload);
+    assert_eq!(event.method(), method::LINK_MIC_LAYOUT_STATE);
+    let LiveEvent::LinkMicLayoutState(layout) = &event else {
+        panic!("expected link mic layout state, got {event:?}");
+    };
+    assert_eq!(layout.channel_id, -3, "raw signed id preserved");
+    assert_eq!(layout.scene, 4);
+    assert_eq!(layout.version, 9);
+    assert!(layout.has_multi_guest_biz_layout_extra);
+    assert!(layout.has_co_host_biz_layout_extra);
+    assert_eq!(layout.just_dance_song_title, "song-a");
+    assert_eq!(layout.spot_count, 1);
+    assert_eq!(layout.spots.len(), 1);
+    let spot = &layout.spots[0];
+    assert_eq!(spot.spot_id, 2);
+    assert_eq!(spot.pos_identity_type, 3);
+    assert_eq!(spot.pos_identity_value, "user-42");
+    assert!(spot.has_multi_guest_biz_spot_extra);
+    assert!(!spot.has_co_host_biz_spot_extra);
+    assert!(spot.has_sound_ware_effect_extra);
+    assert_eq!(spot.sound_ware_static_image_name, "static.png");
+    assert_eq!(spot.sound_ware_dynamic_image_name, "dynamic.gif");
+    assert_eq!(spot.sound_ware_user_right_id, 7);
+    assert_eq!(spot.sound_ware_right_id, 8);
+    assert!(spot.has_just_dance_extra);
+    assert!(event.user().is_none());
+
+    let bare = WebcastLinkMicLayoutStateMessage::default().encode_to_vec();
+    let LiveEvent::LinkMicLayoutState(bare) = decode_event(method::LINK_MIC_LAYOUT_STATE, &bare)
+    else {
+        panic!("expected link mic layout state");
+    };
+    assert_eq!(bare, ttl_live_events::LinkMicLayoutStateEvent::default());
+}
+
+#[test]
+fn link_mic_layout_spots_are_capped() {
+    let payload = WebcastLinkMicLayoutStateMessage {
+        biz_spot_list: (0..MAX_LINK_MIC_LAYOUT_SPOTS_PER_EVENT as i32 + 3)
+            .map(|spot_id| BizSpotInfo {
+                spot_id,
+                ..Default::default()
+            })
+            .collect(),
+        ..Default::default()
+    }
+    .encode_to_vec();
+    let LiveEvent::LinkMicLayoutState(layout) =
+        decode_event(method::LINK_MIC_LAYOUT_STATE, &payload)
+    else {
+        panic!("expected link mic layout state");
+    };
+    assert_eq!(layout.spots.len(), MAX_LINK_MIC_LAYOUT_SPOTS_PER_EVENT);
+    assert_eq!(
+        layout.spot_count,
+        (MAX_LINK_MIC_LAYOUT_SPOTS_PER_EVENT + 3) as u64,
+        "spot_count reports the wire total before capping"
+    );
+}
+
+#[test]
+fn link_mic_armies_roundtrip() {
+    let payload = WebcastLinkMicArmies {
+        battle_id: 900,
+        armies: HashMap::from([
+            (
+                20,
+                BattleUserArmies {
+                    user_armies: vec![army_user(32, "FanB", 250)],
+                    hostscore: 700,
+                    anchor_id_str: "anchor-20".to_owned(),
+                    host_enigma_score: 20,
+                    host_enigma_uv: 6,
+                    ..Default::default()
+                },
+            ),
+            (
+                10,
+                BattleUserArmies {
+                    user_armies: vec![army_user(31, "FanA", -5), army_user(33, "FanC", 100)],
+                    hostscore: 500,
+                    anchor_id_str: "anchor-10".to_owned(),
+                    host_enigma_score: 12,
+                    host_enigma_uv: 4,
+                    ..Default::default()
+                },
+            ),
+        ]),
+        channel_id: 91,
+        send_gift_success_time: 1_700_000_010,
+        update_battle_score_time: 1_700_000_020,
+        trigger_reason: 1,
+        from_user_id: 31,
+        gift_id: 77,
+        gift_count: 3,
+        gift_icon_image: Some(image("https://cdn.example/gift.webp")),
+        total_diamond_count: 30,
+        repeat_count: 2,
+        team_armies: vec![BattleTeamUserArmies {
+            team_id: 1,
+            team_user: vec![BattleTeamUser {
+                user_id: 31,
+                score: 400,
+                user_id_str: "31".to_owned(),
+                enigma_score: 2,
+                ..Default::default()
+            }],
+            team_total_score: 900,
+            user_armies: Some(BattleUserArmies {
+                user_armies: vec![army_user(31, "FanA", 400)],
+                hostscore: 900,
+                anchor_id_str: "anchor-10".to_owned(),
+                ..Default::default()
+            }),
+            host_rank: -1,
+            team_total_enigma_score: 5,
+            team_total_enigma_uv: 2,
+            ..Default::default()
+        }],
+        trigger_critical_strike: true,
+        log_id: "log-1".to_owned(),
+        battle_settings: Some(battle_setting()),
+        ..Default::default()
+    }
+    .encode_to_vec();
+
+    let event = decode_event(method::LINK_MIC_ARMIES, &payload);
+    assert_eq!(event.method(), method::LINK_MIC_ARMIES);
+    let LiveEvent::LinkMicArmies(armies) = &event else {
+        panic!("expected link mic armies, got {event:?}");
+    };
+    assert_eq!(armies.battle_id, 900);
+    assert_eq!(armies.channel_id, 91);
+    assert_eq!(armies.send_gift_success_time, 1_700_000_010);
+    assert_eq!(armies.update_battle_score_time, 1_700_000_020);
+    assert_eq!(armies.trigger_reason, 1, "raw enum code preserved");
+    assert_eq!(armies.from_user_id, 31);
+    assert_eq!(armies.gift_id, 77);
+    assert_eq!(armies.gift_count, 3);
+    assert_eq!(armies.total_diamond_count, 30);
+    assert_eq!(armies.repeat_count, 2);
+    assert!(armies.trigger_critical_strike);
+    assert!(!armies.has_team_match_mvp_sfx);
+    assert_eq!(armies.log_id, "log-1");
+    assert_eq!(
+        armies.gift_icon_image_url.as_deref(),
+        Some("https://cdn.example/gift.webp")
+    );
+    let settings = armies.battle_settings.as_ref().expect("battle settings");
+    assert_eq!(settings.battle_id, 900);
+    assert_eq!(settings.channel_id, 91);
+    assert_eq!(settings.status, 1);
+    assert_eq!(settings.battle_type, 3);
+    assert_eq!(settings.gift_mode_gift_id, 77);
+    assert_eq!(settings.gift_mode_gift_name_key, "rose_key");
+    assert_eq!(
+        settings.gift_mode_gift_icon_url.as_deref(),
+        Some("https://cdn.example/rose.webp")
+    );
+    assert_eq!(
+        armies
+            .armies
+            .iter()
+            .map(|entry| entry.key)
+            .collect::<Vec<_>>(),
+        [10, 20],
+        "map-derived armies are sorted by key"
+    );
+    let entry = &armies.armies[0];
+    assert_eq!(entry.hostscore, 500);
+    assert_eq!(entry.anchor_id_str, "anchor-10");
+    assert_eq!(entry.host_enigma_score, 12);
+    assert_eq!(entry.host_enigma_uv, 4);
+    assert_eq!(entry.user_count, 2);
+    assert_eq!(entry.users.len(), 2);
+    assert_eq!(entry.users[0].user_id, 31);
+    assert_eq!(entry.users[0].nickname, "FanA");
+    assert_eq!(entry.users[0].score, 0, "negative scores clamp via count()");
+    assert_eq!(entry.users[0].diamond_score, 10);
+    assert_eq!(entry.users[0].enigma_score, 3);
+    assert!(entry.users[0].is_enigma);
+    assert_eq!(
+        entry.users[0].avatar_url.as_deref(),
+        Some("https://cdn.example/fan.webp")
+    );
+    assert_eq!(armies.team_armies.len(), 1);
+    let team = &armies.team_armies[0];
+    assert_eq!(team.team_id, 1);
+    assert_eq!(team.team_total_score, 900);
+    assert_eq!(team.host_rank, -1, "raw signed rank preserved");
+    assert_eq!(team.team_user_count, 1);
+    assert_eq!(team.team_users[0].user_id, 31);
+    assert_eq!(team.team_users[0].score, 400);
+    assert_eq!(team.army_hostscore, 900);
+    assert_eq!(team.army_anchor_id_str, "anchor-10");
+    assert_eq!(team.army_user_count, 1);
+    assert_eq!(team.army_users[0].nickname, "FanA");
+    assert!(event.user().is_none());
+
+    let bare = WebcastLinkMicArmies::default().encode_to_vec();
+    let LiveEvent::LinkMicArmies(bare) = decode_event(method::LINK_MIC_ARMIES, &bare) else {
+        panic!("expected link mic armies");
+    };
+    assert_eq!(bare, ttl_live_events::LinkMicArmiesEvent::default());
+}
+
+#[test]
+fn link_mic_armies_collections_are_capped() {
+    let armies: HashMap<i64, BattleUserArmies> = (0..MAX_BATTLE_ENTRIES_PER_EVENT as i64 + 2)
+        .map(|key| {
+            (
+                key,
+                BattleUserArmies {
+                    user_armies: (0..MAX_BATTLE_USERS_PER_EVENT as i64 + 2)
+                        .map(|user_id| BattleUserArmy {
+                            user_id,
+                            ..Default::default()
+                        })
+                        .collect(),
+                    ..Default::default()
+                },
+            )
+        })
+        .collect();
+    // Only the first team entry carries overflowing user lists; the rest
+    // are empty so the payload stays within the single-event wire budget
+    // while still proving the top-level team list cap.
+    let mut team_armies: Vec<BattleTeamUserArmies> = (0..MAX_BATTLE_ENTRIES_PER_EVENT + 1)
+        .map(|team_id| BattleTeamUserArmies {
+            team_id: team_id as i64,
+            ..Default::default()
+        })
+        .collect();
+    team_armies[0].team_user = (0..MAX_BATTLE_USERS_PER_EVENT + 1)
+        .map(|user_id| BattleTeamUser {
+            user_id: user_id as i64,
+            ..Default::default()
+        })
+        .collect();
+    team_armies[0].user_armies = Some(BattleUserArmies {
+        user_armies: (0..MAX_BATTLE_USERS_PER_EVENT as i64 + 1)
+            .map(|user_id| BattleUserArmy {
+                user_id,
+                ..Default::default()
+            })
+            .collect(),
+        ..Default::default()
+    });
+    let payload = WebcastLinkMicArmies {
+        armies,
+        team_armies,
+        ..Default::default()
+    }
+    .encode_to_vec();
+    let LiveEvent::LinkMicArmies(armies) = decode_event(method::LINK_MIC_ARMIES, &payload) else {
+        panic!("expected link mic armies");
+    };
+    assert_eq!(armies.armies.len(), MAX_BATTLE_ENTRIES_PER_EVENT);
+    assert_eq!(
+        armies.armies[0].users.len(),
+        MAX_BATTLE_USERS_PER_EVENT,
+        "nested army users are capped"
+    );
+    assert_eq!(
+        armies.armies[0].user_count,
+        (MAX_BATTLE_USERS_PER_EVENT + 2) as u64
+    );
+    assert_eq!(armies.team_armies.len(), MAX_BATTLE_ENTRIES_PER_EVENT);
+    assert_eq!(
+        armies.team_armies[0].team_users.len(),
+        MAX_BATTLE_USERS_PER_EVENT
+    );
+    assert_eq!(
+        armies.team_armies[0].army_users.len(),
+        MAX_BATTLE_USERS_PER_EVENT
+    );
+}
+
+#[test]
+fn link_mic_battle_roundtrip() {
+    let payload = WebcastLinkMicBattle {
+        battle_id: 900,
+        battle_settings: Some(battle_setting()),
+        action: 4,
+        battle_result: HashMap::from([
+            (
+                20,
+                BattleResult {
+                    user_id: 20,
+                    result: 1,
+                    score: 800,
+                    diamond_score: 80,
+                    enigma_score: 8,
+                    enigma_uv: 3,
+                    ..Default::default()
+                },
+            ),
+            (
+                10,
+                BattleResult {
+                    user_id: 10,
+                    result: 2,
+                    score: -9,
+                    diamond_score: 90,
+                    ..Default::default()
+                },
+            ),
+        ]),
+        invitee_gift_permission_type: 2,
+        armies: vec![UserArmiesWrapper {
+            key: 10,
+            value: Some(BattleUserArmies {
+                user_armies: vec![army_user(31, "FanA", 400)],
+                hostscore: 400,
+                anchor_id_str: "anchor-10".to_owned(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        }],
+        anchors_info: vec![BattleUserInfoWrapper {
+            key: 10,
+            value: Some(BattleUserInfo {
+                user: Some(BattleBaseUserInfo {
+                    user_id: 10,
+                    nick_name: "Host".to_owned(),
+                    avatar_thumb: Some(image("https://cdn.example/host.webp")),
+                    display_id: "host10".to_owned(),
+                    room_id: 1001,
+                    invitation_role: 1,
+                    ..Default::default()
+                }),
+                tags: vec![BattleRivalTag::default()],
+                ..Default::default()
+            }),
+            ..Default::default()
+        }],
+        bubble_text: "go!".to_owned(),
+        supported_actions: vec![SupportedActionsWrapper {
+            key: 10,
+            value: true,
+            ..Default::default()
+        }],
+        battle_combo_v2: HashMap::from([(
+            10,
+            BattleComboInfo {
+                user_id: 31,
+                combo_status: 1,
+                combo_count: 5,
+                combo_icon_url: "https://cdn.example/combo.webp".to_owned(),
+                combo_type: 2,
+                user_id_str: "31".to_owned(),
+                combo_count_str: "5".to_owned(),
+                ..Default::default()
+            },
+        )]),
+        team_member: vec![TeamUsersInfo {
+            team_id: 1,
+            user_id: vec![10, -20],
+            ..Default::default()
+        }],
+        invitees_gift_permission_type: vec![BattleInviteeGiftPermission {
+            user_id: 20,
+            gift_permission_type: 3,
+            ..Default::default()
+        }],
+        action_by_user_id: 42,
+        team_battle_result: vec![BattleTeamResult {
+            team_id: 1,
+            team_user: vec![BattleTeamUser {
+                user_id: 10,
+                score: 800,
+                user_id_str: "10".to_owned(),
+                enigma_score: 8,
+                ..Default::default()
+            }],
+            result: 1,
+            total_score: 800,
+            total_enigma_score: 8,
+            total_enigma_uv: 3,
+            ..Default::default()
+        }],
+        team_armies: vec![BattleTeamUserArmies {
+            team_id: 1,
+            team_total_score: 800,
+            host_rank: 1,
+            ..Default::default()
+        }],
+        ..Default::default()
+    }
+    .encode_to_vec();
+
+    let event = decode_event(method::LINK_MIC_BATTLE, &payload);
+    assert_eq!(event.method(), method::LINK_MIC_BATTLE);
+    let LiveEvent::LinkMicBattle(battle) = &event else {
+        panic!("expected link mic battle, got {event:?}");
+    };
+    assert_eq!(battle.battle_id, 900);
+    assert_eq!(battle.action, 4, "raw action code preserved");
+    assert_eq!(battle.invitee_gift_permission_type, 2);
+    assert_eq!(battle.bubble_text, "go!");
+    assert_eq!(battle.action_by_user_id, 42);
+    assert_eq!(
+        battle.battle_settings.as_ref().map(|s| s.battle_id),
+        Some(900)
+    );
+    assert_eq!(
+        battle
+            .battle_results
+            .iter()
+            .map(|result| result.key)
+            .collect::<Vec<_>>(),
+        [10, 20],
+        "map-derived results are sorted by key"
+    );
+    assert_eq!(battle.battle_results[0].user_id, 10);
+    assert_eq!(battle.battle_results[0].result, 2);
+    assert_eq!(battle.battle_results[0].score, 0, "negative scores clamp");
+    assert_eq!(battle.battle_results[1].diamond_score, 80);
+    assert_eq!(battle.battle_results[1].enigma_uv, 3);
+    assert_eq!(battle.armies.len(), 1);
+    assert_eq!(battle.armies[0].key, 10);
+    assert_eq!(battle.armies[0].users[0].nickname, "FanA");
+    assert_eq!(battle.anchors_info.len(), 1);
+    let anchor = &battle.anchors_info[0];
+    assert_eq!(anchor.key, 10);
+    assert_eq!(anchor.user_id, 10);
+    assert_eq!(anchor.nick_name, "Host");
+    assert_eq!(anchor.display_id, "host10");
+    assert_eq!(anchor.room_id, 1001);
+    assert_eq!(anchor.invitation_role, 1);
+    assert_eq!(
+        anchor.avatar_url.as_deref(),
+        Some("https://cdn.example/host.webp")
+    );
+    assert_eq!(anchor.tag_count, 1);
+    assert_eq!(battle.supported_actions.len(), 1);
+    assert_eq!(battle.supported_actions[0].key, 10);
+    assert!(battle.supported_actions[0].supported);
+    assert_eq!(battle.battle_combos.len(), 1);
+    let combo = &battle.battle_combos[0];
+    assert_eq!(combo.key, 10);
+    assert_eq!(combo.user_id, 31);
+    assert_eq!(combo.combo_status, 1);
+    assert_eq!(combo.combo_count, 5);
+    assert_eq!(combo.combo_count_str, "5");
+    assert_eq!(combo.combo_type, 2);
+    assert_eq!(combo.combo_icon_url, "https://cdn.example/combo.webp");
+    assert_eq!(battle.team_members.len(), 1);
+    assert_eq!(battle.team_members[0].team_id, 1);
+    assert_eq!(battle.team_members[0].user_ids, [10, -20]);
+    assert_eq!(battle.invitee_permissions.len(), 1);
+    assert_eq!(battle.invitee_permissions[0].user_id, 20);
+    assert_eq!(battle.invitee_permissions[0].gift_permission_type, 3);
+    assert_eq!(battle.team_results.len(), 1);
+    assert_eq!(battle.team_results[0].result, 1);
+    assert_eq!(battle.team_results[0].total_score, 800);
+    assert_eq!(battle.team_results[0].team_users[0].user_id, 10);
+    assert_eq!(battle.team_armies.len(), 1);
+    assert_eq!(battle.team_armies[0].team_total_score, 800);
+    assert!(event.user().is_none());
+
+    let bare = WebcastLinkMicBattle::default().encode_to_vec();
+    let LiveEvent::LinkMicBattle(bare) = decode_event(method::LINK_MIC_BATTLE, &bare) else {
+        panic!("expected link mic battle");
+    };
+    assert_eq!(bare, ttl_live_events::LinkMicBattleEvent::default());
+}
+
+#[test]
+fn link_mic_battle_collections_are_capped() {
+    let payload = WebcastLinkMicBattle {
+        battle_result: (0..MAX_BATTLE_ENTRIES_PER_EVENT as i64 + 2)
+            .map(|key| (key, BattleResult::default()))
+            .collect(),
+        armies: (0..MAX_BATTLE_ENTRIES_PER_EVENT + 1)
+            .map(|key| UserArmiesWrapper {
+                key: key as i64,
+                value: Some(BattleUserArmies {
+                    user_armies: (0..MAX_BATTLE_USERS_PER_EVENT as i64 + 1)
+                        .map(|user_id| BattleUserArmy {
+                            user_id,
+                            ..Default::default()
+                        })
+                        .collect(),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            })
+            .collect(),
+        battle_combo_v2: (0..MAX_BATTLE_ENTRIES_PER_EVENT as i64 + 1)
+            .map(|key| (key, BattleComboInfo::default()))
+            .collect(),
+        team_member: vec![TeamUsersInfo {
+            team_id: 1,
+            user_id: (0..MAX_BATTLE_USERS_PER_EVENT as i64 + 3).collect(),
+            ..Default::default()
+        }],
+        invitees_gift_permission_type: (0..MAX_BATTLE_ENTRIES_PER_EVENT + 1)
+            .map(|user_id| BattleInviteeGiftPermission {
+                user_id: user_id as i64,
+                ..Default::default()
+            })
+            .collect(),
+        team_battle_result: vec![BattleTeamResult {
+            team_id: 1,
+            team_user: (0..MAX_BATTLE_USERS_PER_EVENT + 2)
+                .map(|_| BattleTeamUser::default())
+                .collect(),
+            ..Default::default()
+        }],
+        team_armies: (0..MAX_BATTLE_ENTRIES_PER_EVENT + 1)
+            .map(|team_id| BattleTeamUserArmies {
+                team_id: team_id as i64,
+                ..Default::default()
+            })
+            .collect(),
+        ..Default::default()
+    }
+    .encode_to_vec();
+    let LiveEvent::LinkMicBattle(battle) = decode_event(method::LINK_MIC_BATTLE, &payload) else {
+        panic!("expected link mic battle");
+    };
+    assert_eq!(battle.battle_results.len(), MAX_BATTLE_ENTRIES_PER_EVENT);
+    assert_eq!(battle.armies.len(), MAX_BATTLE_ENTRIES_PER_EVENT);
+    assert_eq!(
+        battle.armies[0].users.len(),
+        MAX_BATTLE_USERS_PER_EVENT,
+        "nested army users are capped"
+    );
+    assert_eq!(battle.battle_combos.len(), MAX_BATTLE_ENTRIES_PER_EVENT);
+    assert_eq!(
+        battle.team_members[0].user_ids.len(),
+        MAX_BATTLE_USERS_PER_EVENT
+    );
+    assert_eq!(
+        battle.team_members[0].user_count,
+        (MAX_BATTLE_USERS_PER_EVENT + 3) as u64
+    );
+    assert_eq!(
+        battle.invitee_permissions.len(),
+        MAX_BATTLE_ENTRIES_PER_EVENT
+    );
+    assert_eq!(
+        battle.team_results[0].team_users.len(),
+        MAX_BATTLE_USERS_PER_EVENT
+    );
+    assert_eq!(battle.team_armies.len(), MAX_BATTLE_ENTRIES_PER_EVENT);
+}
+
+#[test]
+fn link_mic_battle_item_card_roundtrip() {
+    let payload = WebcastLinkMicBattleItemCard {
+        battle_id: 900,
+        msg_type: 2,
+        award_reason: 7,
+        use_critical_strike_card: Some(UseCriticalStrikeCard {
+            card_info: Some(CriticalStrikeCardInfo {
+                card_name_key: "strike".to_owned(),
+                card_image: Some(image("https://cdn.example/strike.webp")),
+                send_time_sec: 1_700,
+                send_user: Some(battle_user_info(31, "Striker")),
+                effect_last_duration: 10,
+                critical_strike_rate_low: 2,
+                critical_strike_rate_high: 5,
+                multiple: 3,
+                effect_time_sec: 1_800,
+                to_anchor_id: 10,
+                ..Default::default()
+            }),
+            anchor_id: 10,
+            display_content: Some(text("strike!")),
+            ..Default::default()
+        }),
+        ..Default::default()
+    }
+    .encode_to_vec();
+
+    let event = decode_event(method::LINK_MIC_BATTLE_ITEM_CARD, &payload);
+    assert_eq!(event.method(), method::LINK_MIC_BATTLE_ITEM_CARD);
+    let LiveEvent::LinkMicBattleItemCard(card) = &event else {
+        panic!("expected battle item card, got {event:?}");
+    };
+    assert_eq!(card.battle_id, 900);
+    assert_eq!(card.msg_type, 2, "raw msg_type code preserved");
+    assert_eq!(card.award_reason, 7, "raw award reason preserved");
+    assert_eq!(
+        card.content_block.as_deref(),
+        Some("use_critical_strike_card")
+    );
+    assert_eq!(card.card_anchor_id, 10);
+    assert_eq!(card.card_to_anchor_id, 10);
+    assert_eq!(card.card_send_user_id, 31);
+    assert_eq!(card.card_send_user_nick_name, "Striker");
+    assert_eq!(card.card_name_key, "strike");
+    assert_eq!(
+        card.card_image_url.as_deref(),
+        Some("https://cdn.example/strike.webp")
+    );
+    assert_eq!(card.card_send_time_sec, 1_700);
+    assert_eq!(card.card_effect_last_duration, 10);
+    assert_eq!(card.card_effect_time_sec, 1_800);
+    assert_eq!(card.card_display_content, "strike!");
+    assert_eq!(card.critical_strike_rate_low, 2);
+    assert_eq!(card.critical_strike_rate_high, 5);
+    assert_eq!(card.card_multiple, 3);
+    assert!(event.user().is_none());
+
+    // Award notice: awarded users are counted, not carried.
+    let awarded = WebcastLinkMicBattleItemCard {
+        msg_type: 4,
+        award_card_notice: Some(AwardCardNotice {
+            display_content: Some(text("you got a card")),
+            awarded_users: vec![battle_user_info(31, "FanA"), battle_user_info(32, "FanB")],
+            ..Default::default()
+        }),
+        ..Default::default()
+    }
+    .encode_to_vec();
+    let LiveEvent::LinkMicBattleItemCard(awarded) =
+        decode_event(method::LINK_MIC_BATTLE_ITEM_CARD, &awarded)
+    else {
+        panic!("expected battle item card");
+    };
+    assert_eq!(awarded.content_block.as_deref(), Some("award_card_notice"));
+    assert_eq!(awarded.card_display_content, "you got a card");
+    assert_eq!(awarded.awarded_user_count, 2);
+
+    // Extra-time card: the extra duration is flattened.
+    let extra_time = WebcastLinkMicBattleItemCard {
+        use_extra_time_card: Some(UseExtraTimeCard {
+            card_info: Some(ExtraTimeCardInfo {
+                card_name_key: "extra_time".to_owned(),
+                send_time_sec: 1_700,
+                effect_last_duration: 30,
+                effect_time_sec: 1_800,
+                to_anchor_id: 10,
+                extra_duration_sec: 45,
+                ..Default::default()
+            }),
+            anchor_id: 10,
+            ..Default::default()
+        }),
+        ..Default::default()
+    }
+    .encode_to_vec();
+    let LiveEvent::LinkMicBattleItemCard(extra_time) =
+        decode_event(method::LINK_MIC_BATTLE_ITEM_CARD, &extra_time)
+    else {
+        panic!("expected battle item card");
+    };
+    assert_eq!(
+        extra_time.content_block.as_deref(),
+        Some("use_extra_time_card")
+    );
+    assert_eq!(extra_time.card_name_key, "extra_time");
+    assert_eq!(extra_time.extra_duration_sec, 45);
+
+    // Vault-glove card: the common info plus its multiples/rates.
+    let vault = WebcastLinkMicBattleItemCard {
+        use_vault_glove_card: Some(UseVaultGloveCard {
+            card_info: Some(VaultGloveCardInfo {
+                common: Some(CommonCardInfo {
+                    card_name_key: "glove".to_owned(),
+                    card_image: Some(image("https://cdn.example/glove.webp")),
+                    send_time_sec: 1_700,
+                    send_user: Some(battle_user_info(31, "Gloved")),
+                    effect_last_duration: 12,
+                    effect_time_sec: 1_800,
+                    to_anchor_id: 10,
+                    ..Default::default()
+                }),
+                multiple: 2,
+                multiple_other: 1,
+                critical_strike_rate_low: 1,
+                critical_strike_rate_high: 4,
+                ..Default::default()
+            }),
+            anchor_id: 10,
+            ..Default::default()
+        }),
+        ..Default::default()
+    }
+    .encode_to_vec();
+    let LiveEvent::LinkMicBattleItemCard(vault) =
+        decode_event(method::LINK_MIC_BATTLE_ITEM_CARD, &vault)
+    else {
+        panic!("expected battle item card");
+    };
+    assert_eq!(vault.content_block.as_deref(), Some("use_vault_glove_card"));
+    assert_eq!(vault.card_name_key, "glove");
+    assert_eq!(vault.card_send_user_nick_name, "Gloved");
+    assert_eq!(vault.card_multiple, 2);
+    assert_eq!(vault.card_multiple_other, 1);
+    assert_eq!(vault.critical_strike_rate_low, 1);
+    assert_eq!(vault.critical_strike_rate_high, 4);
+
+    // Special-effect notice: score clamps, pairs are counted.
+    let noticed = WebcastLinkMicBattleItemCard {
+        special_effect_notice: Some(SpecialEffectNotice {
+            score: -3,
+            from_user_id: 31,
+            to_anchor_id: 10,
+            affected_anchor_pairs: vec![AnchorPair {
+                source_anchor_id: 10,
+                target_anchor_id: 20,
+                ..Default::default()
+            }],
+            effect_type: 4,
+            ..Default::default()
+        }),
+        ..Default::default()
+    }
+    .encode_to_vec();
+    let LiveEvent::LinkMicBattleItemCard(noticed) =
+        decode_event(method::LINK_MIC_BATTLE_ITEM_CARD, &noticed)
+    else {
+        panic!("expected battle item card");
+    };
+    assert_eq!(
+        noticed.content_block.as_deref(),
+        Some("special_effect_notice")
+    );
+    assert_eq!(
+        noticed.special_score, 0,
+        "negative scores clamp via count()"
+    );
+    assert_eq!(noticed.special_from_user_id, 31);
+    assert_eq!(noticed.card_anchor_id, 10);
+    assert_eq!(noticed.effect_type, 4);
+    assert_eq!(noticed.affected_anchor_pair_count, 1);
+
+    let bare = WebcastLinkMicBattleItemCard::default().encode_to_vec();
+    let LiveEvent::LinkMicBattleItemCard(bare) =
+        decode_event(method::LINK_MIC_BATTLE_ITEM_CARD, &bare)
+    else {
+        panic!("expected battle item card");
+    };
+    assert_eq!(bare, ttl_live_events::LinkMicBattleItemCardEvent::default());
+}
+
+#[test]
+fn link_mic_battle_punish_finish_roundtrip() {
+    let payload = WebcastLinkMicBattlePunishFinish {
+        channel_id: 91,
+        op_uid: -7,
+        reason: 1,
+        battle_id: 900,
+        battle_settings: Some(battle_setting()),
+        ..Default::default()
+    }
+    .encode_to_vec();
+
+    let event = decode_event(method::LINK_MIC_BATTLE_PUNISH_FINISH, &payload);
+    assert_eq!(event.method(), method::LINK_MIC_BATTLE_PUNISH_FINISH);
+    let LiveEvent::LinkMicBattlePunishFinish(punish) = &event else {
+        panic!("expected battle punish finish, got {event:?}");
+    };
+    assert_eq!(punish.channel_id, 91);
+    assert_eq!(punish.op_uid, -7, "raw signed id preserved");
+    assert_eq!(punish.reason, 1, "raw reason code preserved");
+    assert_eq!(punish.battle_id, 900);
+    let settings = punish.battle_settings.as_ref().expect("battle settings");
+    assert_eq!(settings.channel_id, 91);
+    assert_eq!(settings.duration, 60);
+    assert_eq!(settings.gift_mode_gift_name_key, "rose_key");
+    assert!(event.user().is_none());
+
+    let bare = WebcastLinkMicBattlePunishFinish::default().encode_to_vec();
+    let LiveEvent::LinkMicBattlePunishFinish(bare) =
+        decode_event(method::LINK_MIC_BATTLE_PUNISH_FINISH, &bare)
+    else {
+        panic!("expected battle punish finish");
+    };
+    assert_eq!(
+        bare,
+        ttl_live_events::LinkMicBattlePunishFinishEvent::default()
+    );
+}
+
+#[test]
+fn link_mic_battle_task_roundtrip() {
+    let payload = WebcastLinkmicBattleTaskMessage {
+        task_message_type: 1,
+        task_update: Some(BattleTaskUpdate {
+            progress: 40,
+            from_user_id: 31,
+            prompt_key: "task-key".to_owned(),
+            log_id: "log-9".to_owned(),
+            ..Default::default()
+        }),
+        battle_id: 900,
+        ..Default::default()
+    }
+    .encode_to_vec();
+
+    let event = decode_event(method::LINKMIC_BATTLE_TASK, &payload);
+    assert_eq!(event.method(), method::LINKMIC_BATTLE_TASK);
+    assert_eq!(
+        method::LINKMIC_BATTLE_TASK,
+        "WebcastLinkmicBattleTaskMessage",
+        "wire method keeps its lowercase `mic`"
+    );
+    let LiveEvent::LinkMicBattleTask(task) = &event else {
+        panic!("expected battle task, got {event:?}");
+    };
+    assert_eq!(task.battle_id, 900);
+    assert_eq!(task.task_message_type, 1, "raw task type preserved");
+    assert_eq!(task.content_block.as_deref(), Some("task_update"));
+    assert_eq!(task.progress, 40);
+    assert_eq!(task.from_user_id, 31);
+    assert_eq!(task.prompt_key, "task-key");
+    assert_eq!(task.log_id, "log-9");
+    assert!(event.user().is_none());
+    let json = serde_json::to_string(&event).unwrap();
+    assert!(json.contains("\"type\":\"link_mic_battle_task\""), "{json}");
+
+    // Start block wins over a simultaneously-sent update (wire order).
+    let mut gift_guides = HashMap::new();
+    gift_guides.insert(77_i64, BattleTaskGiftAmountGuide::default());
+    let started = WebcastLinkmicBattleTaskMessage {
+        task_message_type: 0,
+        start: Some(BattleTaskStart {
+            config: Some(BattleBonusConfig {
+                preview_start_time: 100,
+                preview_config: vec![
+                    PreviewPeriod {
+                        duration: 10,
+                        ..Default::default()
+                    },
+                    PreviewPeriod {
+                        duration: 20,
+                        ..Default::default()
+                    },
+                ],
+                gift_amount_guide: gift_guides,
+                preview_start_timestamp: 1_000,
+                ..Default::default()
+            }),
+            ..Default::default()
+        }),
+        task_update: Some(BattleTaskUpdate {
+            progress: 99,
+            ..Default::default()
+        }),
+        battle_id: 901,
+        ..Default::default()
+    }
+    .encode_to_vec();
+    let LiveEvent::LinkMicBattleTask(started) = decode_event(method::LINKMIC_BATTLE_TASK, &started)
+    else {
+        panic!("expected battle task");
+    };
+    assert_eq!(started.content_block.as_deref(), Some("start"));
+    assert_eq!(started.battle_id, 901);
+    assert_eq!(started.preview_start_time, 100);
+    assert_eq!(started.preview_start_timestamp, 1_000);
+    assert_eq!(started.preview_config_count, 2);
+    assert_eq!(started.gift_amount_guide_count, 1);
+    assert_eq!(started.progress, 0, "start block wins over task_update");
+
+    // Settle block.
+    let settled = WebcastLinkmicBattleTaskMessage {
+        task_settle: Some(BattleTaskSettle {
+            result: 2,
+            reward_start_time: 200,
+            reward_start_timestamp: 2_000,
+            ..Default::default()
+        }),
+        battle_id: 902,
+        ..Default::default()
+    }
+    .encode_to_vec();
+    let LiveEvent::LinkMicBattleTask(settled) = decode_event(method::LINKMIC_BATTLE_TASK, &settled)
+    else {
+        panic!("expected battle task");
+    };
+    assert_eq!(settled.content_block.as_deref(), Some("task_settle"));
+    assert_eq!(settled.result, 2, "raw settle result preserved");
+    assert_eq!(settled.reward_start_time, 200);
+    assert_eq!(settled.reward_start_timestamp, 2_000);
+
+    // Reward block: the prompt key falls back to the reward prompt.
+    let rewarded = WebcastLinkmicBattleTaskMessage {
+        reward: Some(BattleRewardSettle {
+            prompt: Some(BattlePrompt {
+                prompt_key: "reward-key".to_owned(),
+                ..Default::default()
+            }),
+            status: 1,
+            ..Default::default()
+        }),
+        battle_id: 903,
+        ..Default::default()
+    }
+    .encode_to_vec();
+    let LiveEvent::LinkMicBattleTask(rewarded) =
+        decode_event(method::LINKMIC_BATTLE_TASK, &rewarded)
+    else {
+        panic!("expected battle task");
+    };
+    assert_eq!(rewarded.content_block.as_deref(), Some("reward"));
+    assert_eq!(rewarded.reward_status, 1);
+    assert_eq!(rewarded.prompt_key, "reward-key");
+
+    let bare = WebcastLinkmicBattleTaskMessage::default().encode_to_vec();
+    let LiveEvent::LinkMicBattleTask(bare) = decode_event(method::LINKMIC_BATTLE_TASK, &bare)
+    else {
+        panic!("expected battle task");
+    };
+    assert_eq!(bare, ttl_live_events::LinkMicBattleTaskEvent::default());
+}
+
 #[test]
 fn genuinely_unmodelled_method_still_falls_back_to_unknown() {
     let payload = WebcastChatMessage {
@@ -1854,6 +3237,14 @@ fn malformed_payloads_degrade_to_unknown_for_every_new_method() {
         ttl_live_events::method::LINK_MIC_FAN_TICKET,
         ttl_live_events::method::GIFT_PANEL_UPDATE,
         ttl_live_events::method::GIFT_DYNAMIC_RESTRICTION,
+        ttl_live_events::method::LINK_LAYER,
+        ttl_live_events::method::LINK_MESSAGE,
+        ttl_live_events::method::LINK_MIC_LAYOUT_STATE,
+        ttl_live_events::method::LINK_MIC_ARMIES,
+        ttl_live_events::method::LINK_MIC_BATTLE,
+        ttl_live_events::method::LINK_MIC_BATTLE_ITEM_CARD,
+        ttl_live_events::method::LINK_MIC_BATTLE_PUNISH_FINISH,
+        ttl_live_events::method::LINKMIC_BATTLE_TASK,
     ] {
         let event = decode_event(method, &garbage);
         assert!(event.is_unknown(), "{method}: {event:?}");

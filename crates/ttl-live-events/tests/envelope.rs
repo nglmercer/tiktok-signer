@@ -78,21 +78,24 @@ fn oversized_event_retains_bounded_prefix_and_truncation() {
 }
 #[test]
 fn captured_schema_only_events_are_available_in_full_json() {
-    let p = std::fs::read(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../fixtures/events")
-            .join("link-mic-layout-state.pb"),
-    )
-    .unwrap();
-    let e = decode_event_envelope("WebcastLinkMicLayoutStateMessage", 1, false, &p);
+    // `WebcastLinkStateMessage` is schema-backed but still unmodelled, so
+    // its events are schema-only: the Full JSON still carries their data.
+    use prost::Message;
+    let p = ttl_live_proto::webcast::im::WebcastLinkStateMessage {
+        channel_id: 42,
+        version: 3,
+        ..Default::default()
+    }
+    .encode_to_vec();
+    let e = decode_event_envelope("WebcastLinkStateMessage", 1, false, &p);
     assert_eq!(e.support(), EventSupport::Schema);
     assert!(!e.schema.fields.is_empty());
     assert!(!e.to_json(JsonMode::Full).unwrap().contains("\"data\":{}"));
 }
 
-/// LiveIntro, GiftPanelUpdate and GiftDynamicRestriction used to be
-/// schema-only captures; they now normalise while keeping the same schema
-/// and Full-JSON availability.
+/// LiveIntro, GiftPanelUpdate, GiftDynamicRestriction and
+/// LinkMicLayoutState used to be schema-only captures; they now normalise
+/// while keeping the same schema and Full-JSON availability.
 #[test]
 fn formerly_schema_only_captures_now_normalise_and_keep_full_json() {
     for (method, file) in [
@@ -101,6 +104,10 @@ fn formerly_schema_only_captures_now_normalise_and_keep_full_json() {
         (
             "WebcastGiftDynamicRestrictionMessage",
             "gift-dynamic-restriction.pb",
+        ),
+        (
+            "WebcastLinkMicLayoutStateMessage",
+            "link-mic-layout-state.pb",
         ),
     ] {
         let p = std::fs::read(

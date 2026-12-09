@@ -266,27 +266,28 @@ fn real_capture_decodes_and_keeps_unknowns() {
     assert!(
         batch
             .unknown_methods()
-            .contains(&"WebcastLinkMicLayoutStateMessage"),
+            .contains(&"WebcastUpdateShareRevenueNoticeMessage"),
         "expected unmodelled methods to surface, got {:?}",
         batch.unknown_methods()
     );
 }
 
 /// An unmodelled method must never decode into a typed event.
-/// `WebcastLiveIntroMessage` is modelled now (see the priority normaliser
-/// tests); this uses a still-unmodelled method with the same fixture bytes to
-/// prove the fallback preserves them verbatim.
+/// `WebcastLiveIntroMessage` and `WebcastLinkMicLayoutStateMessage` are
+/// modelled now (see the priority normaliser tests); this uses a still-
+/// unmodelled schema-backed method with the same fixture bytes to prove
+/// the fallback preserves them verbatim.
 #[test]
 fn unmodelled_method_falls_back_to_unknown() {
     let payload = read_fixture("live-intro.pb");
-    let event = decode_one("WebcastLinkMicLayoutStateMessage", &payload);
+    let event = decode_one("WebcastLinkStateMessage", &payload);
 
     match event {
         LiveEvent::Unknown {
             method,
             payload: kept,
         } => {
-            assert_eq!(method, "WebcastLinkMicLayoutStateMessage");
+            assert_eq!(method, "WebcastLinkStateMessage");
             assert_eq!(kept, payload);
         }
         other => panic!("expected Unknown, got {other:?}"),

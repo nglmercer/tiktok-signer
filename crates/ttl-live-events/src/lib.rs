@@ -39,22 +39,30 @@ mod user;
 pub use control::{ControlClassification, ControlConfidence, ControlEvidence, ControlKind};
 pub use dynamic::{decode_webcast_message, SchemaField, SchemaMessage, SchemaObject, SchemaValue};
 pub use event::{
-    AccessRecallEvent, BannerEvent, BarrageEvent, BarrageEventParam, ChatEvent, ControlEvent,
-    DecodedEvent, EmoteChatEvent, EnvelopeEvent, EventBatch, EventEnvelope, EventSupport,
-    GiftDynamicRestrictionEvent, GiftEvent, GiftPanelGalleryProgressEntry,
+    AccessRecallEvent, BannerEvent, BarrageEvent, BarrageEventParam, BattleAnchorSummary,
+    BattleArmyEntry, BattleArmyUser, BattleComboSummary, BattleInviteePermissionSummary,
+    BattleResultSummary, BattleSettingSummary, BattleSupportedAction, BattleTeamArmySummary,
+    BattleTeamMemberSummary, BattleTeamResultSummary, BattleTeamUserSummary, ChatEvent,
+    ControlEvent, DecodedEvent, EmoteChatEvent, EnvelopeEvent, EventBatch, EventEnvelope,
+    EventSupport, GiftDynamicRestrictionEvent, GiftEvent, GiftPanelGalleryProgressEntry,
     GiftPanelGoalProgressEntry, GiftPanelRoomBasedGiftEntry, GiftPanelUpdateEvent,
     GiftReceiverRestriction, GiftSceneRestriction, GoalPinInfo, GoalSubGoal, GoalUpdateEvent,
-    ImDeleteEvent, JsonMode, LikeEvent, LinkMicEvent, LinkMicFanTicketEvent, LinkMicFanTicketUser,
-    LiveEmote, LiveEvent, LiveIntroBadge, LiveIntroEvent, MemberEvent, PollEvent, PollOption,
-    PollVoter, QuestionEvent, RankTextEvent, RawEvent, RoomEvent, RoomPinEvent, RoomUserEvent,
-    RoomVerifyEvent, SocialEvent, SubscribeEvent, TopViewer, UnauthorizedMemberEvent,
-    ViewerGiftPick, ViewerPicksUpdateEvent, MAX_BARRAGE_EVENT_PARAMS_PER_EVENT,
+    ImDeleteEvent, JsonMode, LikeEvent, LinkLayerContentSummary, LinkLayerEvent,
+    LinkMessageContentSummary, LinkMessageEvent, LinkMicArmiesEvent, LinkMicBattleEvent,
+    LinkMicBattleItemCardEvent, LinkMicBattlePunishFinishEvent, LinkMicBattleTaskEvent,
+    LinkMicEvent, LinkMicFanTicketEvent, LinkMicFanTicketUser, LinkMicLayoutSpot,
+    LinkMicLayoutStateEvent, LiveEmote, LiveEvent, LiveIntroBadge, LiveIntroEvent, MemberEvent,
+    PollEvent, PollOption, PollVoter, QuestionEvent, RankTextEvent, RawEvent, RoomEvent,
+    RoomPinEvent, RoomUserEvent, RoomVerifyEvent, SocialEvent, SubscribeEvent, TopViewer,
+    UnauthorizedMemberEvent, ViewerGiftPick, ViewerPicksUpdateEvent,
+    MAX_BARRAGE_EVENT_PARAMS_PER_EVENT, MAX_BATTLE_ENTRIES_PER_EVENT, MAX_BATTLE_USERS_PER_EVENT,
     MAX_EMOTES_PER_EVENT, MAX_EMOTE_ID_LENGTH, MAX_EMOTE_URL_LENGTH,
     MAX_FAN_TICKET_USERS_PER_EVENT, MAX_GIFT_PANEL_ENTRIES_PER_EVENT,
     MAX_GIFT_RESTRICTION_GIDS_PER_EVENT, MAX_GIFT_RESTRICTION_RECEIVERS_PER_EVENT,
     MAX_GOAL_SUB_GOALS_PER_EVENT, MAX_IM_DELETE_IDS_PER_EVENT, MAX_LINKED_USERS_PER_EVENT,
-    MAX_LIVE_INTRO_BADGES_PER_EVENT, MAX_POLL_OPTIONS_PER_EVENT, MAX_POLL_VOTERS_PER_OPTION,
-    MAX_TEXT_PIECES_PER_TEXT, MAX_VIEWER_PICKS_PER_EVENT,
+    MAX_LINK_MIC_LAYOUT_SPOTS_PER_EVENT, MAX_LIVE_INTRO_BADGES_PER_EVENT,
+    MAX_POLL_OPTIONS_PER_EVENT, MAX_POLL_VOTERS_PER_OPTION, MAX_TEXT_PIECES_PER_TEXT,
+    MAX_VIEWER_PICKS_PER_EVENT,
 };
 pub use social::{SocialClassification, SocialConfidence, SocialEvidence, SocialKind};
 pub use ttl_live_proto::UPSTREAM_COMMIT as SCHEMA_UPSTREAM_COMMIT;
@@ -93,6 +101,15 @@ pub mod method {
     pub const LINK_MIC_FAN_TICKET: &str = "WebcastLinkMicFanTicketMethod";
     pub const GIFT_PANEL_UPDATE: &str = "WebcastGiftPanelUpdateMessage";
     pub const GIFT_DYNAMIC_RESTRICTION: &str = "WebcastGiftDynamicRestrictionMessage";
+    pub const LINK_LAYER: &str = "WebcastLinkLayerMessage";
+    pub const LINK_MESSAGE: &str = "WebcastLinkMessage";
+    pub const LINK_MIC_LAYOUT_STATE: &str = "WebcastLinkMicLayoutStateMessage";
+    pub const LINK_MIC_ARMIES: &str = "WebcastLinkMicArmies";
+    pub const LINK_MIC_BATTLE: &str = "WebcastLinkMicBattle";
+    pub const LINK_MIC_BATTLE_ITEM_CARD: &str = "WebcastLinkMicBattleItemCard";
+    pub const LINK_MIC_BATTLE_PUNISH_FINISH: &str = "WebcastLinkMicBattlePunishFinish";
+    // Note the wire method's lowercase `mic`.
+    pub const LINKMIC_BATTLE_TASK: &str = "WebcastLinkmicBattleTaskMessage";
 }
 
 /// Errors from decoding a batch.
@@ -322,6 +339,18 @@ fn normalize_payload(
         method::LINK_MIC_FAN_TICKET => normalize::link_mic_fan_ticket(payload).map(Some),
         method::GIFT_PANEL_UPDATE => normalize::gift_panel_update(payload).map(Some),
         method::GIFT_DYNAMIC_RESTRICTION => normalize::gift_dynamic_restriction(payload).map(Some),
+        method::LINK_LAYER => normalize::link_layer(payload).map(Some),
+        method::LINK_MESSAGE => normalize::link_message(payload).map(Some),
+        method::LINK_MIC_LAYOUT_STATE => normalize::link_mic_layout_state(payload).map(Some),
+        method::LINK_MIC_ARMIES => normalize::link_mic_armies(payload).map(Some),
+        method::LINK_MIC_BATTLE => normalize::link_mic_battle(payload).map(Some),
+        method::LINK_MIC_BATTLE_ITEM_CARD => {
+            normalize::link_mic_battle_item_card(payload).map(Some)
+        }
+        method::LINK_MIC_BATTLE_PUNISH_FINISH => {
+            normalize::link_mic_battle_punish_finish(payload).map(Some)
+        }
+        method::LINKMIC_BATTLE_TASK => normalize::link_mic_battle_task(payload).map(Some),
         _ => Ok(None),
     }
 }

@@ -11,36 +11,57 @@ use ttl_live_proto::messages::{
     Contributor, PollOptionInfo, UserFanTicket, WebcastBarrageMessage, WebcastChatMessage,
     WebcastControlMessage, WebcastEmoteChatMessage, WebcastGiftDynamicRestrictionMessage,
     WebcastGiftMessage, WebcastGiftPanelUpdateMessage, WebcastImDeleteMessage,
-    WebcastInRoomBannerMessage, WebcastLikeMessage, WebcastLinkMicFanTicketMethod,
-    WebcastLinkMicMethod, WebcastLiveIntroMessage, WebcastMemberMessage, WebcastPollMessage,
-    WebcastQuestionNewMessage, WebcastRankTextMessage, WebcastRoomMessage, WebcastRoomPinMessage,
-    WebcastRoomUserSeqMessage, WebcastRoomVerifyMessage, WebcastSocialMessage,
-    WebcastSubNotifyMessage, WebcastUnauthorizedMemberMessage, WebcastViewerPicksUpdateMessage,
+    WebcastInRoomBannerMessage, WebcastLikeMessage, WebcastLinkMessage, WebcastLinkMicArmies,
+    WebcastLinkMicBattle, WebcastLinkMicBattleItemCard, WebcastLinkMicBattlePunishFinish,
+    WebcastLinkMicFanTicketMethod, WebcastLinkMicMethod, WebcastLinkmicBattleTaskMessage,
+    WebcastLiveIntroMessage, WebcastMemberMessage, WebcastPollMessage, WebcastQuestionNewMessage,
+    WebcastRankTextMessage, WebcastRoomMessage, WebcastRoomPinMessage, WebcastRoomUserSeqMessage,
+    WebcastRoomVerifyMessage, WebcastSocialMessage, WebcastSubNotifyMessage,
+    WebcastUnauthorizedMemberMessage, WebcastViewerPicksUpdateMessage,
 };
+use ttl_live_proto::webcast::im::{BizSpotInfo, WebcastLinkMicLayoutStateMessage};
+use ttl_live_proto::webcast::linkmic::common::{GroupChannelAllUser, GroupPlayer};
 use ttl_live_proto::webcast::model::base::emoji::EmoteModel;
 use ttl_live_proto::webcast::model::base::user::BadgeStruct;
 use ttl_live_proto::webcast::model::base::ImageModel;
 use ttl_live_proto::webcast::model::game::WebcastAccessRecallMessage;
 use ttl_live_proto::webcast::model::gift::model::{LiveStreamSubGoal, WebcastGoalUpdateMessage};
+use ttl_live_proto::webcast::model::live::r#match::{
+    BattleComboInfo, BattleTeamResult, BattleTeamUser, BattleTeamUserArmies, BattleUserInfo,
+    CommonCardInfo,
+};
+use ttl_live_proto::webcast::model::message::battle::{
+    BattleResult, BattleSetting, BattleUserArmies, BattleUserArmy,
+};
+use ttl_live_proto::webcast::model::message::linkcore::{
+    AllListUser, Player, WebcastLinkLayerMessage,
+};
 use ttl_live_proto::webcast::model::viewer_picks::GiftPickWithScore;
 use ttl_live_proto::webcast::model::Gift;
 use ttl_live_proto::webcast::model::VoteUser;
 use url::Url;
 
 use crate::event::{
-    AccessRecallEvent, BannerEvent, BarrageEvent, BarrageEventParam, ChatEvent, ControlEvent,
-    EmoteChatEvent, EnvelopeEvent, GiftDynamicRestrictionEvent, GiftEvent,
+    AccessRecallEvent, BannerEvent, BarrageEvent, BarrageEventParam, BattleAnchorSummary,
+    BattleArmyEntry, BattleArmyUser, BattleComboSummary, BattleInviteePermissionSummary,
+    BattleResultSummary, BattleSettingSummary, BattleSupportedAction, BattleTeamArmySummary,
+    BattleTeamMemberSummary, BattleTeamResultSummary, BattleTeamUserSummary, ChatEvent,
+    ControlEvent, EmoteChatEvent, EnvelopeEvent, GiftDynamicRestrictionEvent, GiftEvent,
     GiftPanelGalleryProgressEntry, GiftPanelGoalProgressEntry, GiftPanelRoomBasedGiftEntry,
     GiftPanelUpdateEvent, GiftReceiverRestriction, GiftSceneRestriction, GoalPinInfo, GoalSubGoal,
-    GoalUpdateEvent, ImDeleteEvent, LikeEvent, LinkMicEvent, LinkMicFanTicketEvent,
-    LinkMicFanTicketUser, LiveEmote, LiveEvent, LiveIntroBadge, LiveIntroEvent, MemberEvent,
+    GoalUpdateEvent, ImDeleteEvent, LikeEvent, LinkLayerContentSummary, LinkLayerEvent,
+    LinkMessageContentSummary, LinkMessageEvent, LinkMicArmiesEvent, LinkMicBattleEvent,
+    LinkMicBattleItemCardEvent, LinkMicBattlePunishFinishEvent, LinkMicBattleTaskEvent,
+    LinkMicEvent, LinkMicFanTicketEvent, LinkMicFanTicketUser, LinkMicLayoutSpot,
+    LinkMicLayoutStateEvent, LiveEmote, LiveEvent, LiveIntroBadge, LiveIntroEvent, MemberEvent,
     PollEvent, PollOption, PollVoter, QuestionEvent, RankTextEvent, RoomEvent, RoomPinEvent,
     RoomUserEvent, RoomVerifyEvent, SocialEvent, SubscribeEvent, UnauthorizedMemberEvent,
     ViewerGiftPick, ViewerPicksUpdateEvent, MAX_BARRAGE_EVENT_PARAMS_PER_EVENT,
-    MAX_EMOTES_PER_EVENT, MAX_EMOTE_ID_LENGTH, MAX_EMOTE_URL_LENGTH,
-    MAX_FAN_TICKET_USERS_PER_EVENT, MAX_GIFT_PANEL_ENTRIES_PER_EVENT,
-    MAX_GIFT_RESTRICTION_GIDS_PER_EVENT, MAX_GIFT_RESTRICTION_RECEIVERS_PER_EVENT,
-    MAX_GOAL_SUB_GOALS_PER_EVENT, MAX_IM_DELETE_IDS_PER_EVENT, MAX_LINKED_USERS_PER_EVENT,
+    MAX_BATTLE_ENTRIES_PER_EVENT, MAX_BATTLE_USERS_PER_EVENT, MAX_EMOTES_PER_EVENT,
+    MAX_EMOTE_ID_LENGTH, MAX_EMOTE_URL_LENGTH, MAX_FAN_TICKET_USERS_PER_EVENT,
+    MAX_GIFT_PANEL_ENTRIES_PER_EVENT, MAX_GIFT_RESTRICTION_GIDS_PER_EVENT,
+    MAX_GIFT_RESTRICTION_RECEIVERS_PER_EVENT, MAX_GOAL_SUB_GOALS_PER_EVENT,
+    MAX_IM_DELETE_IDS_PER_EVENT, MAX_LINKED_USERS_PER_EVENT, MAX_LINK_MIC_LAYOUT_SPOTS_PER_EVENT,
     MAX_LIVE_INTRO_BADGES_PER_EVENT, MAX_POLL_OPTIONS_PER_EVENT, MAX_POLL_VOTERS_PER_OPTION,
     MAX_TEXT_PIECES_PER_TEXT, MAX_VIEWER_PICKS_PER_EVENT,
 };
@@ -1086,6 +1107,1113 @@ pub(crate) fn gift_dynamic_restriction(payload: &[u8]) -> Result<LiveEvent, pros
                 .unwrap_or_default(),
         },
     ))
+}
+
+pub(crate) fn link_layer(payload: &[u8]) -> Result<LiveEvent, prost::DecodeError> {
+    let message = WebcastLinkLayerMessage::decode(payload)?;
+    let content = link_layer_content(&message);
+    Ok(LiveEvent::LinkLayer(LinkLayerEvent {
+        message_type: message.message_type,
+        channel_id: message.channel_id,
+        scene: message.scene,
+        source: message.source,
+        centerized_idc: message.centerized_idc,
+        rtc_room_id: message.rtc_room_id,
+        version: message.version,
+        linker_mode: message.linker_mode,
+        wait_cross_data: message.wait_cross_data,
+        content,
+    }))
+}
+
+/// The summarised content block of a link-layer message: the first present
+/// in wire-field order (see [`LinkLayerContentSummary`]). RTC extra info
+/// and tokens are never read into the summary.
+fn link_layer_content(message: &WebcastLinkLayerMessage) -> Option<LinkLayerContentSummary> {
+    if let Some(content) = &message.create_channel_content {
+        let mut summary = layer_summary("create_channel_content");
+        let (user_id, room_id) = player_ids(content.owner.as_ref());
+        summary.primary_user_id = user_id;
+        summary.primary_room_id = room_id;
+        summary.link_mic_id = content.owner_link_mic_id.clone();
+        summary.linker_session_id = content.owner_linker_session_id.clone();
+        return Some(summary);
+    }
+    if let Some(content) = &message.list_change_content {
+        let mut summary = layer_summary("list_change_content");
+        summary.content_type = content.r#type;
+        summary.list_user_count = all_list_user_count(content.list.as_ref());
+        summary.content_pos_count = content.content_pos.len() as u64;
+        return Some(summary);
+    }
+    if let Some(content) = &message.invite_content {
+        let mut summary = layer_summary("invite_content");
+        let (user_id, room_id) = player_ids(content.invitor.as_ref());
+        summary.primary_user_id = user_id;
+        summary.primary_room_id = room_id;
+        let (user_id, room_id) = player_ids(content.invitee.as_ref());
+        summary.secondary_user_id = user_id;
+        summary.secondary_room_id = room_id;
+        summary.link_mic_id = content.invitor_link_mic_id.clone();
+        summary.secondary_link_mic_id = content.invitee_link_mic_id.clone();
+        summary.linker_session_id = content.invitee_linker_session_id.clone();
+        summary.is_owner = content.is_owner;
+        return Some(summary);
+    }
+    if let Some(content) = &message.apply_content {
+        let mut summary = layer_summary("apply_content");
+        let (user_id, room_id) = player_ids(content.applier.as_ref());
+        summary.primary_user_id = user_id;
+        summary.primary_room_id = room_id;
+        summary.link_mic_id = content.applier_link_mic_id.clone();
+        summary.linker_session_id = content.applier_linker_session_id.clone();
+        return Some(summary);
+    }
+    if let Some(content) = &message.permit_apply_content {
+        let mut summary = layer_summary("permit_apply_content");
+        let (user_id, room_id) = player_ids(content.permiter.as_ref());
+        summary.primary_user_id = user_id;
+        summary.primary_room_id = room_id;
+        let (user_id, room_id) = player_ids(content.applier.as_ref());
+        summary.secondary_user_id = user_id;
+        summary.secondary_room_id = room_id;
+        summary.link_mic_id = content.permiter_link_mic_id.clone();
+        summary.secondary_link_mic_id = content.applier_link_mic_id.clone();
+        summary.linker_session_id = content.applier_linker_session_id.clone();
+        summary.reply_status = content.reply_status;
+        summary.spot_count = content.spot_list.len() as u64;
+        return Some(summary);
+    }
+    if let Some(content) = &message.reply_invite_content {
+        let mut summary = layer_summary("reply_invite_content");
+        let (user_id, room_id) = player_ids(content.invitee.as_ref());
+        summary.primary_user_id = user_id;
+        summary.primary_room_id = room_id;
+        let (user_id, room_id) = player_ids(content.invite_operator_user.as_ref());
+        summary.secondary_user_id = user_id;
+        summary.secondary_room_id = room_id;
+        summary.link_mic_id = content.invitee_link_mic_id.clone();
+        summary.linker_session_id = content.invitee_linker_session_id.clone();
+        summary.reply_status = content.reply_status;
+        summary.spot_count = content.spot_list.len() as u64;
+        return Some(summary);
+    }
+    if let Some(content) = &message.kick_out_content {
+        let mut summary = layer_summary("kick_out_content");
+        let (user_id, room_id) = player_ids(content.offliner.as_ref());
+        summary.primary_user_id = user_id;
+        summary.primary_room_id = room_id;
+        summary.linker_session_id = content.offliner_linker_session_id.clone();
+        summary.reason = i64::from(content.kickout_reason);
+        summary.spot_count = content.spot_list.len() as u64;
+        return Some(summary);
+    }
+    if let Some(content) = &message.cancel_apply_content {
+        let mut summary = layer_summary("cancel_apply_content");
+        let (user_id, room_id) = player_ids(content.applier.as_ref());
+        summary.primary_user_id = user_id;
+        summary.primary_room_id = room_id;
+        summary.link_mic_id = content.applier_link_mic_id.clone();
+        summary.linker_session_id = content.applier_linker_session_id.clone();
+        return Some(summary);
+    }
+    if let Some(content) = &message.cancel_invite_content {
+        let mut summary = layer_summary("cancel_invite_content");
+        let (user_id, room_id) = player_ids(content.invitor.as_ref());
+        summary.primary_user_id = user_id;
+        summary.primary_room_id = room_id;
+        let (user_id, room_id) = player_ids(content.invitee.as_ref());
+        summary.secondary_user_id = user_id;
+        summary.secondary_room_id = room_id;
+        summary.link_mic_id = content.invitor_link_mic_id.clone();
+        summary.secondary_link_mic_id = content.invitee_link_mic_id.clone();
+        summary.linker_session_id = content.invitee_linker_session_id.clone();
+        summary.invite_seq_id = content.invite_seq_id;
+        return Some(summary);
+    }
+    if let Some(content) = &message.leave_content {
+        let mut summary = layer_summary("leave_content");
+        let (user_id, room_id) = player_ids(content.leaver.as_ref());
+        summary.primary_user_id = user_id;
+        summary.primary_room_id = room_id;
+        summary.linker_session_id = content.leaver_linker_session_id.clone();
+        summary.reason = content.leave_reason;
+        summary.spot_count = content.spot_list.len() as u64;
+        return Some(summary);
+    }
+    if let Some(content) = &message.finish_content {
+        let mut summary = layer_summary("finish_content");
+        let (user_id, room_id) = player_ids(content.owner.as_ref());
+        summary.primary_user_id = user_id;
+        summary.primary_room_id = room_id;
+        summary.reason = content.finish_reason;
+        return Some(summary);
+    }
+    if let Some(content) = &message.join_direct_content {
+        let mut summary = layer_summary("join_direct_content");
+        if let Some(joiner) = &content.joiner {
+            let (user_id, room_id) = player_ids(joiner.user.as_ref());
+            summary.primary_user_id = user_id;
+            summary.primary_room_id = room_id;
+            summary.link_mic_id = joiner.linkmic_id.clone();
+            summary.linker_session_id = joiner.linker_session_id.clone();
+        }
+        summary.list_user_count = all_list_user_count(content.all_users.as_ref());
+        return Some(summary);
+    }
+    if let Some(content) = &message.join_group_content {
+        let mut summary = layer_summary("join_group_content");
+        let (channel_id, user_id, room_id) = group_player_ids(content.join_user.as_ref());
+        summary.primary_user_id = user_id;
+        summary.primary_room_id = room_id;
+        summary.group_channel_id =
+            group_channel_all_user_channel(content.group_user.as_ref(), channel_id);
+        summary.content_type = content.r#type;
+        summary.group_user_count = group_channel_all_user_count(content.group_user.as_ref());
+        return Some(summary);
+    }
+    if let Some(content) = &message.permit_group_content {
+        let mut summary = layer_summary("permit_group_content");
+        let (channel_id, user_id, room_id) = group_player_ids(content.approver.as_ref());
+        summary.primary_user_id = user_id;
+        summary.primary_room_id = room_id;
+        summary.group_channel_id =
+            group_channel_all_user_channel(content.group_user.as_ref(), channel_id);
+        summary.reply_status = content.agree_status;
+        summary.content_type = content.r#type;
+        summary.permit_group_type = content.permit_group_type;
+        summary.group_user_count = group_channel_all_user_count(content.group_user.as_ref());
+        return Some(summary);
+    }
+    if let Some(content) = &message.cancel_group_content {
+        let mut summary = layer_summary("cancel_group_content");
+        let (channel_id, user_id, room_id) = group_player_ids(content.operator.as_ref());
+        summary.primary_user_id = user_id;
+        summary.primary_room_id = room_id;
+        let (user_id, room_id) = content
+            .leaver
+            .first()
+            .map(|leaver| player_ids(leaver.user.as_ref()))
+            .unwrap_or_default();
+        summary.secondary_user_id = user_id;
+        summary.secondary_room_id = room_id;
+        summary.group_channel_id =
+            group_channel_all_user_channel(content.group_user.as_ref(), channel_id);
+        summary.content_type = content.r#type;
+        summary.group_user_count = group_channel_all_user_count(content.group_user.as_ref());
+        return Some(summary);
+    }
+    if let Some(content) = &message.leave_group_content {
+        let mut summary = layer_summary("leave_group_content");
+        let (_channel_id, user_id, room_id) = group_player_ids(content.operator.as_ref());
+        summary.primary_user_id = user_id;
+        summary.primary_room_id = room_id;
+        summary.group_channel_id = content.group_channel_id;
+        summary.leave_source = content.leave_source.clone();
+        return Some(summary);
+    }
+    if let Some(content) = &message.p2p_group_change_content {
+        let mut summary = layer_summary("p2p_group_change_content");
+        summary.group_channel_id = group_channel_all_user_channel(content.group_user.as_ref(), 0);
+        summary.group_user_count = group_channel_all_user_count(content.group_user.as_ref());
+        summary.content_pos_count = content.content_pos.len() as u64;
+        return Some(summary);
+    }
+    if let Some(content) = &message.group_change_content {
+        let mut summary = layer_summary("group_change_content");
+        summary.group_channel_id = group_channel_all_user_channel(content.group_user.as_ref(), 0);
+        summary.group_user_count = group_channel_all_user_count(content.group_user.as_ref());
+        return Some(summary);
+    }
+    if let Some(content) = &message.join_group_direct_content {
+        let mut summary = layer_summary("join_group_direct_content");
+        summary.group_channel_id = group_channel_all_user_channel(content.group_user.as_ref(), 0);
+        summary.group_user_count = group_channel_all_user_count(content.group_user.as_ref());
+        summary.content_pos_count = content.content_pos.len() as u64;
+        return Some(summary);
+    }
+    if let Some(content) = &message.join_room_direct_content {
+        let mut summary = layer_summary("join_room_direct_content");
+        let (user_id, room_id) = player_ids(content.joiner.as_ref());
+        summary.primary_user_id = user_id;
+        summary.primary_room_id = room_id;
+        summary.link_mic_id = content.joiner_link_mic_id.clone();
+        summary.spot_count = content.spot_list.len() as u64;
+        return Some(summary);
+    }
+    if let Some(content) = &message.link_envelope_content {
+        let mut summary = layer_summary("link_envelope_content");
+        let (user_id, room_id, link_mic_id, channel_id) =
+            link_user_identity(content.sender.as_ref());
+        summary.primary_user_id = user_id;
+        summary.primary_room_id = room_id;
+        summary.link_mic_id = link_mic_id;
+        summary.group_channel_id = channel_id;
+        let (user_id, room_id, link_mic_id, _) = link_user_identity(content.receiver.as_ref());
+        summary.secondary_user_id = user_id;
+        summary.secondary_room_id = room_id;
+        summary.secondary_link_mic_id = link_mic_id;
+        summary.content_type = content
+            .message_payload
+            .as_ref()
+            .map(|payload| payload.message_type)
+            .unwrap_or(0);
+        return Some(summary);
+    }
+    if let Some(content) = &message.business_content {
+        let mut summary = layer_summary("business_content");
+        summary.over_length = content.over_length;
+        summary.has_multi_live_content = content.multi_live_content.is_some();
+        summary.has_cohost_content = content.cohost_content.is_some();
+        return Some(summary);
+    }
+    None
+}
+
+fn layer_summary(block: &str) -> LinkLayerContentSummary {
+    LinkLayerContentSummary {
+        block: block.to_owned(),
+        ..Default::default()
+    }
+}
+
+fn player_ids(player: Option<&Player>) -> (i64, i64) {
+    player
+        .map(|player| (player.user_id, player.room_id))
+        .unwrap_or_default()
+}
+
+fn group_player_ids(player: Option<&GroupPlayer>) -> (i64, i64, i64) {
+    // (channel_id, user_id, room_id)
+    player
+        .map(|player| {
+            let (user_id, room_id) = player_ids(player.user.as_ref());
+            (player.channel_id, user_id, room_id)
+        })
+        .unwrap_or_default()
+}
+
+fn link_user_identity(
+    identity: Option<&ttl_live_proto::webcast::linkmic::common::LinkUserIdentity>,
+) -> (i64, i64, String, i64) {
+    identity
+        .map(|identity| {
+            let (user_id, room_id) = player_ids(identity.player.as_ref());
+            (
+                user_id,
+                room_id,
+                identity.link_mic_id.clone(),
+                identity.channel_id,
+            )
+        })
+        .unwrap_or_default()
+}
+
+fn all_list_user_count(list: Option<&AllListUser>) -> u64 {
+    list.map(|list| {
+        (list.linked_list.len()
+            + list.applied_list.len()
+            + list.invited_list.len()
+            + list.ready_list.len()) as u64
+    })
+    .unwrap_or(0)
+}
+
+fn group_channel_all_user_count(group: Option<&GroupChannelAllUser>) -> u64 {
+    group.map(|group| group.user.len() as u64).unwrap_or(0)
+}
+
+fn group_channel_all_user_channel(group: Option<&GroupChannelAllUser>, fallback: i64) -> i64 {
+    group
+        .map(|group| group.group_channel_id)
+        .unwrap_or(fallback)
+}
+
+pub(crate) fn link_message(payload: &[u8]) -> Result<LiveEvent, prost::DecodeError> {
+    let message = WebcastLinkMessage::decode(payload)?;
+    let content = link_message_content(&message);
+    Ok(LiveEvent::LinkMessage(LinkMessageEvent {
+        message_type: message.message_type,
+        linker_id: message.linker_id,
+        scene: message.scene,
+        extra: message.extra,
+        expire_timestamp: message.expire_timestamp,
+        transfer_extra: message.transfer_extra,
+        version: message.version,
+        content,
+    }))
+}
+
+/// The summarised content block of a linker message: the first present in
+/// wire-field order (see [`LinkMessageContentSummary`]). RTC ext info and
+/// linkmic access blobs are never read into the summary.
+fn link_message_content(message: &WebcastLinkMessage) -> Option<LinkMessageContentSummary> {
+    if let Some(content) = &message.invite_content {
+        let mut summary = link_summary("invite_content");
+        summary.from_user_id = content.from_user_id;
+        summary.from_room_id = content.from_room_id;
+        summary.sec_from_user_id = content.sec_from_user_id.clone();
+        summary.vendor = content.vendor;
+        summary.required_mic_idx = content.required_mic_idx;
+        summary.anchor_multi_live_enum = content.anchor_multi_live_enum;
+        return Some(summary);
+    }
+    if let Some(content) = &message.reply_content {
+        let mut summary = link_summary("reply_content");
+        summary.from_user_id = content.from_user_id;
+        summary.from_room_id = content.from_room_id;
+        summary.to_user_id = content.to_user_id;
+        summary.link_type = content.link_type;
+        summary.reply_status = content.reply_status;
+        summary.action_id = content.action_id;
+        summary.source_type = content.source_type;
+        summary.anchor_multi_live_enum = content.anchor_multi_live_enum;
+        return Some(summary);
+    }
+    if let Some(content) = &message.create_content {
+        let mut summary = link_summary("create_content");
+        summary.user_id = content.owner_id;
+        summary.room_id = content.owner_room_id;
+        summary.link_type = content.link_type;
+        return Some(summary);
+    }
+    if message.close_content.is_some() {
+        return Some(link_summary("close_content"));
+    }
+    if let Some(content) = &message.enter_content {
+        let mut summary = link_summary("enter_content");
+        summary.linked_user_count = content.linked_users.len() as u64;
+        summary.anchor_multi_live_enum = content.anchor_multi_live_enum;
+        return Some(summary);
+    }
+    if let Some(content) = &message.leave_content {
+        let mut summary = link_summary("leave_content");
+        summary.user_id = content.user_id;
+        summary.from_user_id = content.send_leave_uid;
+        summary.link_mic_id_str = content.linkmic_id_str.clone();
+        summary.leave_reason = content.leave_reason;
+        return Some(summary);
+    }
+    if let Some(content) = &message.cancel_content {
+        let mut summary = link_summary("cancel_content");
+        summary.from_user_id = content.from_user_id;
+        summary.to_user_id = content.to_user_id;
+        summary.cancel_type = content.cancel_type;
+        summary.action_id = content.action_id;
+        return Some(summary);
+    }
+    if let Some(content) = &message.kick_out_content {
+        let mut summary = link_summary("kick_out_content");
+        summary.from_user_id = content.from_user_id;
+        summary.kickout_reason = content.kickout_reason;
+        return Some(summary);
+    }
+    if let Some(content) = &message.linked_list_change_content {
+        let mut summary = link_summary("linked_list_change_content");
+        summary.linked_user_count = content.linked_users.len() as u64;
+        return Some(summary);
+    }
+    if let Some(content) = &message.update_user_content {
+        let mut summary = link_summary("update_user_content");
+        summary.from_user_id = content.from_user_id;
+        summary.to_user_id = content.to_user_id;
+        return Some(summary);
+    }
+    if message.waiting_list_change_content.is_some() {
+        return Some(link_summary("waiting_list_change_content"));
+    }
+    if let Some(content) = &message.mute_content {
+        let mut summary = link_summary("mute_content");
+        summary.user_id = content.user_id;
+        summary.mute_status = content.mute_status;
+        return Some(summary);
+    }
+    if let Some(content) = &message.random_match_content {
+        let mut summary = link_summary("random_match_content");
+        summary.user_id = content.user.as_ref().map(|user| user.id).unwrap_or(0);
+        summary.room_id = content.room_id;
+        summary.invite_type = content.invite_type;
+        summary.match_id = content.match_id.clone();
+        summary.inner_channel_id = content.inner_channel_id;
+        summary.source_type = content.source_type;
+        summary.group_channel_id = content.group_channel_id;
+        summary.play_type = content.play_type;
+        return Some(summary);
+    }
+    if let Some(content) = &message.update_user_setting_content {
+        let mut summary = link_summary("update_user_setting_content");
+        summary.reset_point_after_leave = content.reset_point_after_leave;
+        return Some(summary);
+    }
+    if let Some(content) = &message.mic_idx_update_content {
+        let mut summary = link_summary("mic_idx_update_content");
+        if let Some(info) = &content.mic_idx_update_info {
+            summary.op = info.op;
+            summary.user_id = info.user_id;
+            summary.mic_idx = info.mic_idx;
+        }
+        return Some(summary);
+    }
+    if let Some(content) = &message.list_change_content {
+        let mut summary = link_summary("list_change_content");
+        summary.linked_user_count = (content.linked_users.len()
+            + content.applied_users.len()
+            + content.connecting_users.len()) as u64;
+        return Some(summary);
+    }
+    if let Some(content) = &message.cohost_list_change_content {
+        let mut summary = link_summary("cohost_list_change_content");
+        summary.linked_user_count = content.users.len() as u64;
+        return Some(summary);
+    }
+    if let Some(content) = &message.media_change_content {
+        let mut summary = link_summary("media_change_content");
+        summary.op = content.op;
+        summary.to_user_id = content.to_user_id;
+        summary.user_id = content.anchor_id;
+        summary.room_id = content.room_id;
+        summary.change_scene = content.change_scene;
+        return Some(summary);
+    }
+    if let Some(content) = &message.reply_accept_notice_content {
+        let mut summary = link_summary("reply_accept_notice_content");
+        summary.from_user_id = content.from_user_id;
+        summary.from_room_id = content.from_room_id;
+        summary.to_user_id = content.to_user_id;
+        return Some(summary);
+    }
+    if let Some(content) = &message.sys_kick_out_content {
+        let mut summary = link_summary("sys_kick_out_content");
+        summary.user_id = content.user_id;
+        summary.link_mic_id_str = content.linkmic_id_str.clone();
+        return Some(summary);
+    }
+    if let Some(content) = &message.user_toast_content {
+        let mut summary = link_summary("user_toast_content");
+        summary.user_id = content.user_id;
+        summary.room_id = content.room_id;
+        summary.display_text = text_string(content.display_text.as_ref());
+        summary.leaved_user_id = content.leaved_user_id;
+        return Some(summary);
+    }
+    None
+}
+
+fn link_summary(block: &str) -> LinkMessageContentSummary {
+    LinkMessageContentSummary {
+        block: block.to_owned(),
+        ..Default::default()
+    }
+}
+
+pub(crate) fn link_mic_layout_state(payload: &[u8]) -> Result<LiveEvent, prost::DecodeError> {
+    let message = WebcastLinkMicLayoutStateMessage::decode(payload)?;
+    let biz_layout = message.biz_layout_state.as_ref();
+    let multi_guest = biz_layout.and_then(|layout| layout.multi_guest_biz_layout_extra.as_ref());
+    Ok(LiveEvent::LinkMicLayoutState(LinkMicLayoutStateEvent {
+        channel_id: message.channel_id,
+        scene: message.scene,
+        version: message.version,
+        has_multi_guest_biz_layout_extra: multi_guest.is_some(),
+        has_co_host_biz_layout_extra: biz_layout
+            .map(|layout| layout.co_host_biz_layout_extra.is_some())
+            .unwrap_or(false),
+        just_dance_song_title: multi_guest
+            .and_then(|extra| extra.just_dance_layout_extra.as_ref())
+            .map(|extra| extra.just_dance_song_title.clone())
+            .unwrap_or_default(),
+        spot_count: message.biz_spot_list.len() as u64,
+        spots: message
+            .biz_spot_list
+            .iter()
+            .take(MAX_LINK_MIC_LAYOUT_SPOTS_PER_EVENT)
+            .map(link_mic_layout_spot)
+            .collect(),
+    }))
+}
+
+fn link_mic_layout_spot(spot: &BizSpotInfo) -> LinkMicLayoutSpot {
+    let extra = spot.biz_spot_extra.as_ref();
+    let multi = extra.and_then(|extra| extra.multi_guest_biz_spot_extra.as_ref());
+    let sound = multi.and_then(|extra| extra.sound_ware_effect_extra.as_ref());
+    LinkMicLayoutSpot {
+        spot_id: spot.spot_id,
+        pos_identity_type: spot
+            .pos_identity
+            .as_ref()
+            .map(|pos| pos.r#type)
+            .unwrap_or(0),
+        pos_identity_value: spot
+            .pos_identity
+            .as_ref()
+            .map(|pos| pos.value.clone())
+            .unwrap_or_default(),
+        has_multi_guest_biz_spot_extra: multi.is_some(),
+        has_co_host_biz_spot_extra: extra
+            .map(|extra| extra.co_host_biz_spot_extra.is_some())
+            .unwrap_or(false),
+        has_sound_ware_effect_extra: sound.is_some(),
+        sound_ware_static_image_name: sound
+            .map(|sound| sound.static_image_name.clone())
+            .unwrap_or_default(),
+        sound_ware_dynamic_image_name: sound
+            .map(|sound| sound.dynamic_image_name.clone())
+            .unwrap_or_default(),
+        sound_ware_user_right_id: sound.map(|sound| sound.user_right_id).unwrap_or(0),
+        sound_ware_right_id: sound.map(|sound| sound.right_id).unwrap_or(0),
+        has_just_dance_extra: multi
+            .map(|extra| extra.just_dance_extra.is_some())
+            .unwrap_or(false),
+    }
+}
+
+fn battle_setting_summary(setting: Option<&BattleSetting>) -> Option<BattleSettingSummary> {
+    setting.map(|setting| {
+        let gift_mode = setting.gift_mode_meta.as_ref();
+        BattleSettingSummary {
+            battle_id: setting.battle_id,
+            channel_id: setting.channel_id,
+            start_time_ms: setting.start_time_ms,
+            end_time_ms: setting.end_time_ms,
+            duration: setting.duration,
+            extra_duration_second: setting.extra_duration_second,
+            status: setting.status,
+            invite_type: setting.invite_type,
+            battle_type: setting.battle_type,
+            scene: setting.scene,
+            source_type: setting.source_type,
+            ice_showdown_setting: setting.ice_showdown_setting,
+            gameplay_option: setting.gameplay_option,
+            gift_mode_gift_id: gift_mode.map(|meta| meta.gift_id).unwrap_or(0),
+            gift_mode_gift_name_key: gift_mode
+                .map(|meta| meta.gift_name_key.clone())
+                .unwrap_or_default(),
+            gift_mode_gift_icon_url: gift_mode
+                .and_then(|meta| first_model_image_url(meta.gift_icon_image.as_ref())),
+        }
+    })
+}
+
+fn battle_army_user(user: &BattleUserArmy) -> BattleArmyUser {
+    BattleArmyUser {
+        user_id: user.user_id,
+        user_id_str: user.user_id_str.clone(),
+        nickname: user.nickname.clone(),
+        score: count(user.score),
+        diamond_score: count(user.diamond_score),
+        enigma_score: count(user.enigma_score),
+        is_enigma: user.is_enigma,
+        avatar_url: first_model_image_url(user.avatar_thumb.as_ref()),
+    }
+}
+
+fn battle_army_entry(key: i64, armies: Option<&BattleUserArmies>) -> BattleArmyEntry {
+    BattleArmyEntry {
+        key,
+        hostscore: armies.map(|armies| count(armies.hostscore)).unwrap_or(0),
+        anchor_id_str: armies
+            .map(|armies| armies.anchor_id_str.clone())
+            .unwrap_or_default(),
+        host_enigma_score: armies
+            .map(|armies| count(armies.host_enigma_score))
+            .unwrap_or(0),
+        host_enigma_uv: armies
+            .map(|armies| count(armies.host_enigma_uv))
+            .unwrap_or(0),
+        user_count: armies
+            .map(|armies| armies.user_armies.len() as u64)
+            .unwrap_or(0),
+        users: armies
+            .map(|armies| {
+                armies
+                    .user_armies
+                    .iter()
+                    .take(MAX_BATTLE_USERS_PER_EVENT)
+                    .map(battle_army_user)
+                    .collect()
+            })
+            .unwrap_or_default(),
+    }
+}
+
+fn battle_team_user(user: &BattleTeamUser) -> BattleTeamUserSummary {
+    BattleTeamUserSummary {
+        user_id: user.user_id,
+        user_id_str: user.user_id_str.clone(),
+        score: count(user.score),
+        enigma_score: count(user.enigma_score),
+    }
+}
+
+fn battle_team_army_summary(team: &BattleTeamUserArmies) -> BattleTeamArmySummary {
+    let armies = team.user_armies.as_ref();
+    BattleTeamArmySummary {
+        team_id: team.team_id,
+        team_total_score: count(team.team_total_score),
+        host_rank: team.host_rank,
+        team_total_enigma_score: count(team.team_total_enigma_score),
+        team_total_enigma_uv: count(team.team_total_enigma_uv),
+        team_user_count: team.team_user.len() as u64,
+        team_users: team
+            .team_user
+            .iter()
+            .take(MAX_BATTLE_USERS_PER_EVENT)
+            .map(battle_team_user)
+            .collect(),
+        army_hostscore: armies.map(|armies| count(armies.hostscore)).unwrap_or(0),
+        army_anchor_id_str: armies
+            .map(|armies| armies.anchor_id_str.clone())
+            .unwrap_or_default(),
+        army_host_enigma_score: armies
+            .map(|armies| count(armies.host_enigma_score))
+            .unwrap_or(0),
+        army_host_enigma_uv: armies
+            .map(|armies| count(armies.host_enigma_uv))
+            .unwrap_or(0),
+        army_user_count: armies
+            .map(|armies| armies.user_armies.len() as u64)
+            .unwrap_or(0),
+        army_users: armies
+            .map(|armies| {
+                armies
+                    .user_armies
+                    .iter()
+                    .take(MAX_BATTLE_USERS_PER_EVENT)
+                    .map(battle_army_user)
+                    .collect()
+            })
+            .unwrap_or_default(),
+    }
+}
+
+pub(crate) fn link_mic_armies(payload: &[u8]) -> Result<LiveEvent, prost::DecodeError> {
+    let message = WebcastLinkMicArmies::decode(payload)?;
+    // Map order is arbitrary; sorting by key keeps the capped list
+    // deterministic (smallest keys retained when truncated).
+    let mut armies: Vec<_> = message.armies.iter().collect();
+    armies.sort_by_key(|(key, _)| **key);
+    Ok(LiveEvent::LinkMicArmies(LinkMicArmiesEvent {
+        battle_id: message.battle_id,
+        channel_id: message.channel_id,
+        send_gift_success_time: message.send_gift_success_time,
+        update_battle_score_time: message.update_battle_score_time,
+        trigger_reason: message.trigger_reason,
+        from_user_id: message.from_user_id,
+        gift_id: message.gift_id,
+        gift_count: count(i64::from(message.gift_count)),
+        total_diamond_count: count(i64::from(message.total_diamond_count)),
+        repeat_count: count(i64::from(message.repeat_count)),
+        trigger_critical_strike: message.trigger_critical_strike,
+        has_team_match_mvp_sfx: message.has_team_match_mvp_sfx,
+        log_id: message.log_id,
+        gift_icon_image_url: first_model_image_url(message.gift_icon_image.as_ref()),
+        battle_settings: battle_setting_summary(message.battle_settings.as_ref()),
+        armies: armies
+            .into_iter()
+            .take(MAX_BATTLE_ENTRIES_PER_EVENT)
+            .map(|(key, armies)| battle_army_entry(*key, Some(armies)))
+            .collect(),
+        team_armies: message
+            .team_armies
+            .iter()
+            .take(MAX_BATTLE_ENTRIES_PER_EVENT)
+            .map(battle_team_army_summary)
+            .collect(),
+    }))
+}
+
+pub(crate) fn link_mic_battle(payload: &[u8]) -> Result<LiveEvent, prost::DecodeError> {
+    let message = WebcastLinkMicBattle::decode(payload)?;
+    let mut battle_results: Vec<_> = message.battle_result.iter().collect();
+    battle_results.sort_by_key(|(key, _)| **key);
+    let mut battle_combos: Vec<_> = message.battle_combo_v2.iter().collect();
+    battle_combos.sort_by_key(|(key, _)| **key);
+    Ok(LiveEvent::LinkMicBattle(LinkMicBattleEvent {
+        battle_id: message.battle_id,
+        action: message.action,
+        invitee_gift_permission_type: message.invitee_gift_permission_type,
+        bubble_text: message.bubble_text,
+        action_by_user_id: message.action_by_user_id,
+        battle_settings: battle_setting_summary(message.battle_settings.as_ref()),
+        battle_results: battle_results
+            .into_iter()
+            .take(MAX_BATTLE_ENTRIES_PER_EVENT)
+            .map(|(key, result)| battle_result_summary(*key, result))
+            .collect(),
+        armies: message
+            .armies
+            .iter()
+            .take(MAX_BATTLE_ENTRIES_PER_EVENT)
+            .map(|wrapper| battle_army_entry(wrapper.key, wrapper.value.as_ref()))
+            .collect(),
+        anchors_info: message
+            .anchors_info
+            .iter()
+            .take(MAX_BATTLE_ENTRIES_PER_EVENT)
+            .map(battle_anchor_summary)
+            .collect(),
+        supported_actions: message
+            .supported_actions
+            .iter()
+            .take(MAX_BATTLE_ENTRIES_PER_EVENT)
+            .map(|wrapper| BattleSupportedAction {
+                key: wrapper.key,
+                supported: wrapper.value,
+            })
+            .collect(),
+        battle_combos: battle_combos
+            .into_iter()
+            .take(MAX_BATTLE_ENTRIES_PER_EVENT)
+            .map(|(key, combo)| battle_combo_summary(*key, combo))
+            .collect(),
+        team_members: message
+            .team_member
+            .iter()
+            .take(MAX_BATTLE_ENTRIES_PER_EVENT)
+            .map(|member| BattleTeamMemberSummary {
+                team_id: member.team_id,
+                user_count: member.user_id.len() as u64,
+                user_ids: capped_ids(&member.user_id, MAX_BATTLE_USERS_PER_EVENT),
+            })
+            .collect(),
+        invitee_permissions: message
+            .invitees_gift_permission_type
+            .iter()
+            .take(MAX_BATTLE_ENTRIES_PER_EVENT)
+            .map(|permission| BattleInviteePermissionSummary {
+                user_id: permission.user_id,
+                gift_permission_type: permission.gift_permission_type,
+            })
+            .collect(),
+        team_results: message
+            .team_battle_result
+            .iter()
+            .take(MAX_BATTLE_ENTRIES_PER_EVENT)
+            .map(battle_team_result_summary)
+            .collect(),
+        team_armies: message
+            .team_armies
+            .iter()
+            .take(MAX_BATTLE_ENTRIES_PER_EVENT)
+            .map(battle_team_army_summary)
+            .collect(),
+    }))
+}
+
+fn battle_result_summary(key: i64, result: &BattleResult) -> BattleResultSummary {
+    BattleResultSummary {
+        key,
+        user_id: result.user_id,
+        result: result.result,
+        score: count(result.score),
+        diamond_score: count(result.diamond_score),
+        enigma_score: count(result.enigma_score),
+        enigma_uv: count(result.enigma_uv),
+    }
+}
+
+fn battle_anchor_summary(
+    wrapper: &ttl_live_proto::webcast::model::message::battle::BattleUserInfoWrapper,
+) -> BattleAnchorSummary {
+    let value = wrapper.value.as_ref();
+    let user = value.and_then(|value| value.user.as_ref());
+    BattleAnchorSummary {
+        key: wrapper.key,
+        user_id: user.map(|user| user.user_id).unwrap_or(0),
+        nick_name: user.map(|user| user.nick_name.clone()).unwrap_or_default(),
+        display_id: user.map(|user| user.display_id.clone()).unwrap_or_default(),
+        room_id: user.map(|user| user.room_id).unwrap_or(0),
+        invitation_role: user.map(|user| user.invitation_role).unwrap_or(0),
+        avatar_url: user.and_then(|user| first_model_image_url(user.avatar_thumb.as_ref())),
+        tag_count: value.map(|value| value.tags.len() as u64).unwrap_or(0),
+    }
+}
+
+fn battle_combo_summary(key: i64, combo: &BattleComboInfo) -> BattleComboSummary {
+    BattleComboSummary {
+        key,
+        user_id: combo.user_id,
+        user_id_str: combo.user_id_str.clone(),
+        combo_status: combo.combo_status,
+        combo_count: count(combo.combo_count),
+        combo_count_str: combo.combo_count_str.clone(),
+        combo_type: combo.combo_type,
+        combo_icon_url: combo.combo_icon_url.clone(),
+    }
+}
+
+fn battle_team_result_summary(result: &BattleTeamResult) -> BattleTeamResultSummary {
+    BattleTeamResultSummary {
+        team_id: result.team_id,
+        result: result.result,
+        total_score: count(result.total_score),
+        total_enigma_score: count(result.total_enigma_score),
+        total_enigma_uv: count(result.total_enigma_uv),
+        user_count: result.team_user.len() as u64,
+        team_users: result
+            .team_user
+            .iter()
+            .take(MAX_BATTLE_USERS_PER_EVENT)
+            .map(battle_team_user)
+            .collect(),
+    }
+}
+
+/// Flattens one `*_card_info` detail (or a `CommonCardInfo`) into the
+/// shared card summary fields. The many card types repeat these fields;
+/// each call site passes its own block's values.
+#[allow(clippy::too_many_arguments)]
+fn fill_card_info(
+    event: &mut LinkMicBattleItemCardEvent,
+    card_name_key: &str,
+    card_image: Option<&ImageModel>,
+    send_time_sec: i64,
+    effect_last_duration: i64,
+    effect_time_sec: i64,
+    to_anchor_id: i64,
+    send_user: Option<&BattleUserInfo>,
+) {
+    event.card_name_key = card_name_key.to_owned();
+    event.card_image_url = first_model_image_url(card_image);
+    event.card_send_time_sec = send_time_sec;
+    event.card_effect_last_duration = effect_last_duration;
+    event.card_effect_time_sec = effect_time_sec;
+    event.card_to_anchor_id = to_anchor_id;
+    let user = send_user.and_then(|send_user| send_user.user.as_ref());
+    event.card_send_user_id = user.map(|user| user.user_id).unwrap_or(0);
+    event.card_send_user_nick_name = user.map(|user| user.nick_name.clone()).unwrap_or_default();
+}
+
+fn fill_card_common(event: &mut LinkMicBattleItemCardEvent, common: &CommonCardInfo) {
+    fill_card_info(
+        event,
+        &common.card_name_key,
+        common.card_image.as_ref(),
+        common.send_time_sec,
+        common.effect_last_duration,
+        common.effect_time_sec,
+        common.to_anchor_id,
+        common.send_user.as_ref(),
+    );
+}
+
+pub(crate) fn link_mic_battle_item_card(payload: &[u8]) -> Result<LiveEvent, prost::DecodeError> {
+    let message = WebcastLinkMicBattleItemCard::decode(payload)?;
+    let mut event = LinkMicBattleItemCardEvent {
+        battle_id: message.battle_id,
+        msg_type: message.msg_type,
+        award_reason: message.award_reason,
+        ..Default::default()
+    };
+    if let Some(card) = &message.card_obtain_guide {
+        event.content_block = Some("card_obtain_guide".to_owned());
+        event.card_obtain_guide_not_in_use = card.not_in_use;
+    } else if let Some(card) = &message.use_critical_strike_card {
+        event.content_block = Some("use_critical_strike_card".to_owned());
+        event.card_anchor_id = card.anchor_id;
+        event.card_display_content = text_string(card.display_content.as_ref());
+        if let Some(info) = &card.card_info {
+            fill_card_info(
+                &mut event,
+                &info.card_name_key,
+                info.card_image.as_ref(),
+                info.send_time_sec,
+                info.effect_last_duration,
+                info.effect_time_sec,
+                info.to_anchor_id,
+                info.send_user.as_ref(),
+            );
+            event.critical_strike_rate_low = info.critical_strike_rate_low;
+            event.critical_strike_rate_high = info.critical_strike_rate_high;
+            event.card_multiple = info.multiple;
+        }
+    } else if let Some(card) = &message.use_smoke_card {
+        event.content_block = Some("use_smoke_card".to_owned());
+        event.card_anchor_id = card.anchor_id;
+        event.card_display_content = text_string(card.display_content.as_ref());
+        if let Some(info) = &card.card_info {
+            fill_card_info(
+                &mut event,
+                &info.card_name_key,
+                info.card_image.as_ref(),
+                info.send_time_sec,
+                info.effect_last_duration,
+                info.effect_time_sec,
+                info.to_anchor_id,
+                info.send_user.as_ref(),
+            );
+        }
+    } else if let Some(card) = &message.award_card_notice {
+        event.content_block = Some("award_card_notice".to_owned());
+        event.card_display_content = text_string(card.display_content.as_ref());
+        event.awarded_user_count = card.awarded_users.len() as u64;
+    } else if let Some(card) = &message.use_extra_time_card {
+        event.content_block = Some("use_extra_time_card".to_owned());
+        event.card_anchor_id = card.anchor_id;
+        event.card_display_content = text_string(card.display_content.as_ref());
+        if let Some(info) = &card.card_info {
+            fill_card_info(
+                &mut event,
+                &info.card_name_key,
+                info.card_image.as_ref(),
+                info.send_time_sec,
+                info.effect_last_duration,
+                info.effect_time_sec,
+                info.to_anchor_id,
+                info.send_user.as_ref(),
+            );
+            event.extra_duration_sec = info.extra_duration_sec;
+        }
+    } else if let Some(card) = &message.use_special_effect_card {
+        event.content_block = Some("use_special_effect_card".to_owned());
+        event.card_anchor_id = card.anchor_id;
+        event.card_display_content = text_string(card.display_content.as_ref());
+        event.effect_type = card.effect_type;
+        event.affected_anchor_pair_count = card.affected_anchor_pairs.len() as u64;
+        if let Some(info) = &card.card_info {
+            fill_card_info(
+                &mut event,
+                &info.card_name_key,
+                info.card_image.as_ref(),
+                info.send_time_sec,
+                info.effect_last_duration,
+                info.effect_time_sec,
+                info.to_anchor_id,
+                info.send_user.as_ref(),
+            );
+        }
+    } else if let Some(card) = &message.use_potion_card {
+        event.content_block = Some("use_potion_card".to_owned());
+        event.card_anchor_id = card.anchor_id;
+        event.card_display_content = text_string(card.display_content.as_ref());
+        if let Some(info) = &card.card_info {
+            fill_card_info(
+                &mut event,
+                &info.card_name_key,
+                info.card_image.as_ref(),
+                info.send_time_sec,
+                info.effect_last_duration,
+                info.effect_time_sec,
+                info.to_anchor_id,
+                info.send_user.as_ref(),
+            );
+        }
+    } else if let Some(card) = &message.use_wave_card {
+        event.content_block = Some("use_wave_card".to_owned());
+        event.card_anchor_id = card.anchor_id;
+        event.card_display_content = text_string(card.display_content.as_ref());
+        if let Some(info) = &card.card_info {
+            fill_card_info(
+                &mut event,
+                &info.card_name_key,
+                info.card_image.as_ref(),
+                info.send_time_sec,
+                info.effect_last_duration,
+                info.effect_time_sec,
+                info.to_anchor_id,
+                info.send_user.as_ref(),
+            );
+        }
+    } else if let Some(card) = &message.special_effect_notice {
+        event.content_block = Some("special_effect_notice".to_owned());
+        event.special_score = count(card.score);
+        event.special_from_user_id = card.from_user_id;
+        event.card_anchor_id = card.to_anchor_id;
+        event.effect_type = card.effect_type;
+        event.affected_anchor_pair_count = card.affected_anchor_pairs.len() as u64;
+    } else if let Some(card) = &message.use_top2_card {
+        event.content_block = Some("use_top2_card".to_owned());
+        event.card_anchor_id = card.anchor_id;
+        event.card_display_content = text_string(card.display_content.as_ref());
+        if let Some(common) = card
+            .card_info
+            .as_ref()
+            .and_then(|info| info.common.as_ref())
+        {
+            fill_card_common(&mut event, common);
+        }
+    } else if let Some(card) = &message.use_top3_card {
+        event.content_block = Some("use_top3_card".to_owned());
+        event.card_anchor_id = card.anchor_id;
+        event.card_display_content = text_string(card.display_content.as_ref());
+        if let Some(common) = card
+            .card_info
+            .as_ref()
+            .and_then(|info| info.common.as_ref())
+        {
+            fill_card_common(&mut event, common);
+        }
+    } else if let Some(card) = &message.use_vault_glove_card {
+        event.content_block = Some("use_vault_glove_card".to_owned());
+        event.card_anchor_id = card.anchor_id;
+        event.card_display_content = text_string(card.display_content.as_ref());
+        if let Some(info) = &card.card_info {
+            if let Some(common) = info.common.as_ref() {
+                fill_card_common(&mut event, common);
+            }
+            if event.card_name_key.is_empty() {
+                event.card_name_key = info.gift_name_key.clone();
+            }
+            event.critical_strike_rate_low = info.critical_strike_rate_low;
+            event.critical_strike_rate_high = info.critical_strike_rate_high;
+            event.card_multiple = info.multiple;
+            event.card_multiple_other = info.multiple_other;
+        }
+    }
+    Ok(LiveEvent::LinkMicBattleItemCard(event))
+}
+
+pub(crate) fn link_mic_battle_punish_finish(
+    payload: &[u8],
+) -> Result<LiveEvent, prost::DecodeError> {
+    let message = WebcastLinkMicBattlePunishFinish::decode(payload)?;
+    Ok(LiveEvent::LinkMicBattlePunishFinish(
+        LinkMicBattlePunishFinishEvent {
+            channel_id: message.channel_id,
+            op_uid: message.op_uid,
+            reason: message.reason,
+            battle_id: message.battle_id,
+            battle_settings: battle_setting_summary(message.battle_settings.as_ref()),
+        },
+    ))
+}
+
+pub(crate) fn link_mic_battle_task(payload: &[u8]) -> Result<LiveEvent, prost::DecodeError> {
+    let message = WebcastLinkmicBattleTaskMessage::decode(payload)?;
+    let mut event = LinkMicBattleTaskEvent {
+        battle_id: message.battle_id,
+        task_message_type: message.task_message_type,
+        ..Default::default()
+    };
+    if let Some(start) = &message.start {
+        event.content_block = Some("start".to_owned());
+        if let Some(config) = start.config.as_ref() {
+            event.preview_start_time = config.preview_start_time;
+            event.preview_start_timestamp = config.preview_start_timestamp;
+            event.preview_config_count = config.preview_config.len() as u64;
+            event.gift_amount_guide_count = config.gift_amount_guide.len() as u64;
+        }
+    } else if let Some(update) = &message.task_update {
+        event.content_block = Some("task_update".to_owned());
+        event.progress = count(update.progress);
+        event.from_user_id = update.from_user_id;
+        event.prompt_key = update.prompt_key.clone();
+        event.log_id = update.log_id.clone();
+    } else if let Some(settle) = &message.task_settle {
+        event.content_block = Some("task_settle".to_owned());
+        event.result = settle.result;
+        event.reward_start_time = settle.reward_start_time;
+        event.reward_start_timestamp = settle.reward_start_timestamp;
+    } else if let Some(reward) = &message.reward {
+        event.content_block = Some("reward".to_owned());
+        event.reward_status = reward.status;
+        event.prompt_key = reward
+            .prompt
+            .as_ref()
+            .map(|prompt| prompt.prompt_key.clone())
+            .unwrap_or_default();
+    }
+    Ok(LiveEvent::LinkMicBattleTask(event))
 }
 
 /// First `cap` ids in wire order, raw signed values preserved.
