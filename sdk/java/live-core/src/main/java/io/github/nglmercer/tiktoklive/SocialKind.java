@@ -7,7 +7,9 @@ package io.github.nglmercer.tiktoklive;
 public enum SocialKind {
     FOLLOW("follow"),
     SHARE("share"),
-    /** A social action with a code we have not confirmed. Never folded into follow/share. */
+    /** A viewer reposted the LIVE. Confirmed by captured traffic. */
+    REPOST("repost"),
+    /** A social action with a code we have not confirmed. Never folded into follow/share/repost. */
     OTHER("other"),
     /** No usable action code. proto3 cannot tell an absent field from an explicit 0. */
     UNKNOWN("unknown");

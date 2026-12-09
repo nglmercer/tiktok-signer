@@ -5,8 +5,9 @@ package io.github.nglmercer.tiktoklive;
  *
  * <p>This is the single mapping table every language binding must agree with;
  * it is pinned by {@code fixtures/events/social-classification.json}. Only
- * {@code 1} (follow) and {@code 3} (share) have a confirmed meaning. Anything
- * else stays {@link SocialKind#OTHER} or {@link SocialKind#UNKNOWN} with its raw
+ * {@code 1} (follow), {@code 3} (share), and {@code 4} (repost) have a
+ * confirmed meaning. Anything else stays {@link SocialKind#OTHER} or
+ * {@link SocialKind#UNKNOWN} with its raw
  * code preserved.
  *
  * <p>Classification is driven by {@code action} alone: {@code follow_count} and
@@ -20,6 +21,8 @@ public final class SocialClassifier {
     public static final long FOLLOW_ACTION = 1L;
     /** Confirmed share action. */
     public static final long SHARE_ACTION = 3L;
+    /** Confirmed repost action. */
+    public static final long REPOST_ACTION = 4L;
 
     private SocialClassifier() {}
 
@@ -27,6 +30,7 @@ public final class SocialClassifier {
     public static SocialClassification classify(long action) {
         if (action == FOLLOW_ACTION) return new SocialClassification(SocialKind.FOLLOW, "confirmed", action);
         if (action == SHARE_ACTION) return new SocialClassification(SocialKind.SHARE, "confirmed", action);
+        if (action == REPOST_ACTION) return new SocialClassification(SocialKind.REPOST, "confirmed", action);
         if (action == 0L) return new SocialClassification(SocialKind.UNKNOWN, "unknown", action);
         return new SocialClassification(SocialKind.OTHER, "unknown", action);
     }

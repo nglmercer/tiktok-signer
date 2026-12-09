@@ -1,7 +1,7 @@
 package io.github.nglmercer.tiktoklive;
 
 /**
- * A follow or share.
+ * A follow, share, or repost.
  *
  * <p>{@code action} is the discriminator; see {@link SocialClassifier}. The
  * remaining fields are retained verbatim as classification evidence. They are

@@ -1,10 +1,10 @@
 //! Canonical classification of `WebcastSocialMessage`.
 //!
-//! TikTok delivers follows and shares on the *same* message type and tells
-//! them apart with the numeric `action` code. Two values are confirmed against
-//! captured traffic (`1` follow, `3` share); every other value stays
-//! unclassified so a new TikTok code is *observable* instead of being silently
-//! counted as a follow or a share.
+//! TikTok delivers follows, shares, and reposts on the *same* message type
+//! and tells them apart with the numeric `action` code. Three values are
+//! confirmed against captured traffic (`1` follow, `3` share, `4` repost);
+//! every other value stays unclassified so a new TikTok code is *observable*
+//! instead of being silently counted as a follow, share, or repost.
 //!
 //! Classification is deliberately driven by `action` alone. The counters are
 //! room-wide running totals, not per-event increments:
@@ -34,6 +34,8 @@ pub mod action {
     pub const FOLLOW: i64 = 1;
     /// Confirmed share action (`action == 3`).
     pub const SHARE: i64 = 3;
+    /// Confirmed repost action (`action == 4`).
+    pub const REPOST: i64 = 4;
 }
 
 /// What a social message semantically is.
@@ -44,9 +46,13 @@ pub enum SocialKind {
     Follow,
     /// A viewer shared the LIVE.
     Share,
+    /// A viewer reposted the LIVE. Confirmed by captured traffic: action `4`
+    /// carries the display key `ttlive_repost_commentsArea_repostedUsername_im`
+    /// ("{user} reposted"), distinct from the follow (`1`) and share (`3`) keys.
+    Repost,
     /// A social message with an `action` code we have observed but not yet
-    /// confirmed. Never folded into [`SocialKind::Follow`] or
-    /// [`SocialKind::Share`].
+    /// confirmed. Never folded into [`SocialKind::Follow`],
+    /// [`SocialKind::Share`], or [`SocialKind::Repost`].
     Other,
     /// A social message with no usable `action` code. With proto3 scalars an
     /// explicit `0` and an absent field are indistinguishable on the wire, so
@@ -107,6 +113,7 @@ pub fn classify_action(raw_action: i64) -> SocialClassification {
     let (kind, confidence) = match raw_action {
         action::FOLLOW => (SocialKind::Follow, SocialConfidence::Confirmed),
         action::SHARE => (SocialKind::Share, SocialConfidence::Confirmed),
+        action::REPOST => (SocialKind::Repost, SocialConfidence::Confirmed),
         0 => (SocialKind::Unknown, SocialConfidence::Unknown),
         _ => (SocialKind::Other, SocialConfidence::Unknown),
     };
@@ -162,9 +169,12 @@ impl SocialEvent {
     }
 
     /// Convenience: whether this message is an *unclassified* social action
-    /// (not a confirmed follow or share).
+    /// (not a confirmed follow, share, or repost).
     pub fn is_unclassified(&self) -> bool {
-        !matches!(self.kind(), SocialKind::Follow | SocialKind::Share)
+        !matches!(
+            self.kind(),
+            SocialKind::Follow | SocialKind::Share | SocialKind::Repost
+        )
     }
 }
 
@@ -180,7 +190,7 @@ mod tests {
     }
 
     #[test]
-    fn confirmed_actions_map_to_follow_and_share() {
+    fn confirmed_actions_map_to_follow_share_and_repost() {
         let follow = classify_action(1);
         assert_eq!(follow.kind, SocialKind::Follow);
         assert_eq!(follow.confidence, SocialConfidence::Confirmed);
@@ -190,6 +200,11 @@ mod tests {
         assert_eq!(share.kind, SocialKind::Share);
         assert_eq!(share.confidence, SocialConfidence::Confirmed);
         assert_eq!(share.raw_action, 3);
+
+        let repost = classify_action(4);
+        assert_eq!(repost.kind, SocialKind::Repost);
+        assert_eq!(repost.confidence, SocialConfidence::Confirmed);
+        assert_eq!(repost.raw_action, 4);
     }
 
     #[test]
@@ -201,7 +216,7 @@ mod tests {
 
     #[test]
     fn unobserved_actions_stay_other_with_the_raw_code() {
-        for code in [2, 4, 5, 97, -1, i64::MAX] {
+        for code in [2, 5, 97, -1, i64::MAX] {
             let classification = classify_action(code);
             assert_eq!(classification.kind, SocialKind::Other, "action {code}");
             assert_eq!(classification.raw_action, code);
@@ -232,6 +247,15 @@ mod tests {
             ..SocialEvent::default()
         };
         assert_eq!(follow.kind(), SocialKind::Follow);
+
+        // And a repost carrying either cumulative counter stays a repost.
+        let repost = SocialEvent {
+            action: 4,
+            follow_count: 9_313,
+            share_count: 6,
+            ..SocialEvent::default()
+        };
+        assert_eq!(repost.kind(), SocialKind::Repost);
     }
 
     #[test]
@@ -269,10 +293,12 @@ mod tests {
     }
 
     #[test]
-    fn unclassified_helper_excludes_only_confirmed_follow_and_share() {
+    fn unclassified_helper_excludes_only_confirmed_follow_share_and_repost() {
         assert!(!event(1).is_unclassified());
         assert!(!event(3).is_unclassified());
+        assert!(!event(4).is_unclassified());
         assert!(event(0).is_unclassified());
+        assert!(event(2).is_unclassified());
         assert!(event(9).is_unclassified());
     }
 }

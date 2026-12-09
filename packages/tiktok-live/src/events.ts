@@ -233,12 +233,13 @@ function normalizeContributor(contributor: Contributor): TopViewer {
   };
 }
 
-/// `WebcastSocialMessage.action`, which is how a follow and a share arrive on the same message.
-/// Only these two values have a confirmed meaning; see {@link classifySocialAction}.
-export const SOCIAL_ACTION = Object.freeze({ follow: 1, share: 3 });
+/// `WebcastSocialMessage.action`, which is how a follow, share, and repost
+/// arrive on the same message. Only these three values have a confirmed
+/// meaning; see {@link classifySocialAction}.
+export const SOCIAL_ACTION = Object.freeze({ follow: 1, share: 3, repost: 4 });
 
 /// What a social message semantically is. Mirrors `ttl_live_events::social::SocialKind`.
-export type SocialKind = 'follow' | 'share' | 'other' | 'unknown';
+export type SocialKind = 'follow' | 'share' | 'repost' | 'other' | 'unknown';
 
 /// Evidence provenance, not a probability. Mirrors `ttl_live_events::social::SocialConfidence`.
 export type SocialConfidence = 'confirmed' | 'inferred' | 'unknown';
@@ -266,6 +267,7 @@ export interface SocialClassification {
 export function classifySocialAction(action: number): SocialClassification {
   if (action === SOCIAL_ACTION.follow) return { kind: 'follow', confidence: 'confirmed', rawAction: action };
   if (action === SOCIAL_ACTION.share) return { kind: 'share', confidence: 'confirmed', rawAction: action };
+  if (action === SOCIAL_ACTION.repost) return { kind: 'repost', confidence: 'confirmed', rawAction: action };
   if (action === 0) return { kind: 'unknown', confidence: 'unknown', rawAction: action };
   return { kind: 'other', confidence: 'unknown', rawAction: action };
 }

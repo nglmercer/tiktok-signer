@@ -4,7 +4,7 @@
     { "action": 3, "kind": "share", "confidence": "confirmed" },
     { "action": 0, "kind": "unknown", "confidence": "unknown" },
     { "action": 2, "kind": "other", "confidence": "unknown" },
-    { "action": 4, "kind": "other", "confidence": "unknown" },
+    { "action": 4, "kind": "repost", "confidence": "confirmed" },
     { "action": 97, "kind": "other", "confidence": "unknown" }
   ]
 }

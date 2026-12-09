@@ -4,7 +4,7 @@
 //! fails here instead of shipping.
 //!
 //! The fixture deliberately contains only values with a *confirmed* meaning
-//! (`1`, `3`) plus values that must stay unclassified (`0` and the unobserved
+//! (`1`, `3`, `4`) plus values that must stay unclassified (`0` and the unobserved
 //! codes). Nothing in the table is inferred from counters.
 
 use std::fs;
@@ -22,6 +22,7 @@ fn kind_name(kind: SocialKind) -> &'static str {
     match kind {
         SocialKind::Follow => "follow",
         SocialKind::Share => "share",
+        SocialKind::Repost => "repost",
         SocialKind::Other => "other",
         SocialKind::Unknown => "unknown",
     }
@@ -68,11 +69,11 @@ fn classification_table_matches_the_shared_golden() {
 }
 
 /// The confirmed values are the only ones that may ever be treated as a
-/// follow or a share. This is the guard against a future "just fold unknown
-/// into share" change.
+/// follow, share, or repost. This is the guard against a future "just fold
+/// unknown into share" change.
 #[test]
 fn only_confirmed_actions_are_classified() {
-    for action in [-1i64, 0, 2, 4, 5, 8, 97, 1000, i64::MAX] {
+    for action in [-1i64, 0, 2, 5, 8, 97, 1000, i64::MAX] {
         let classification = classify_action(action);
         assert!(
             matches!(classification.kind, SocialKind::Other | SocialKind::Unknown),

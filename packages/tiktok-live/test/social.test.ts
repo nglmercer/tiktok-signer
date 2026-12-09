@@ -36,10 +36,11 @@ test('the classification table matches the shared golden', () => {
   }
 });
 
-test('only the confirmed actions are classified as follow or share', () => {
+test('only the confirmed actions are classified as follow, share, or repost', () => {
   assert.equal(SOCIAL_ACTION.follow, 1);
   assert.equal(SOCIAL_ACTION.share, 3);
-  for (const action of [-1, 0, 2, 4, 5, 8, 97, 1000]) {
+  assert.equal(SOCIAL_ACTION.repost, 4);
+  for (const action of [-1, 0, 2, 5, 8, 97, 1000]) {
     const { kind } = classifySocialAction(action);
     assert.ok(kind === 'other' || kind === 'unknown', `action ${action} became ${kind}`);
   }
