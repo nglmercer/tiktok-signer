@@ -67,6 +67,35 @@ pub const MAX_BATTLE_ENTRIES_PER_EVENT: usize = 32;
 /// users, team users, team member ids).
 pub const MAX_BATTLE_USERS_PER_EVENT: usize = 32;
 
+/// Upper bound on the user states carried by a single link-state event.
+pub const MAX_LINK_STATE_USER_STATES_PER_EVENT: usize = 32;
+
+/// Upper bound on the UI positions carried by a single link-state event.
+pub const MAX_LINK_STATE_UI_POSITIONS_PER_EVENT: usize = 32;
+
+/// Upper bound on the spots carried by a single link-state event.
+pub const MAX_LINK_STATE_SPOTS_PER_EVENT: usize = 32;
+
+/// Upper bound on the audio-muted remote channels carried by one link-state
+/// event.
+pub const MAX_LINK_STATE_MUTED_CHANNELS_PER_EVENT: usize = 64;
+
+/// Upper bound on the cards carried by a single boost-card event.
+pub const MAX_BOOST_CARDS_PER_EVENT: usize = 32;
+
+/// Upper bound on the caption content entries carried by one caption event.
+pub const MAX_CAPTION_CONTENTS_PER_EVENT: usize = 32;
+
+/// Upper bound on the winners carried by one hourly-rank reward event.
+pub const MAX_HOURLY_RANK_WINNERS_PER_EVENT: usize = 32;
+
+/// Upper bound on the entities carried by one marquee announcement.
+pub const MAX_MARQUEE_ENTITIES_PER_EVENT: usize = 32;
+
+/// Upper bound on the `flex_setting` values carried by one room-notify
+/// summary.
+pub const MAX_ROOM_NOTIFY_FLEX_SETTINGS_PER_EVENT: usize = 32;
+
 /// Upper bound on pieces read from one `Text` block when extracting its string
 /// form. Pieces past the cap are ignored; the text is never truncated into a
 /// misleading shorter value silently — see the normaliser's docs.
@@ -1890,6 +1919,541 @@ pub struct LinkMicBattleTaskEvent {
     pub reward_status: i32,
 }
 
+/// Bounded scalar summary of a layout block on a [`LinkStateEvent`]
+/// (`linkmic.common.LayoutState`). The social-game layout detail blocks are
+/// not modelled and remain in the retained raw envelope. Fields a block does
+/// not carry stay 0/empty/false; the `has_*` flags record block presence.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LinkStateLayoutSummary {
+    pub layout_id: String,
+    pub layout_key: String,
+    /// Whether `multi_guest_layout_extra` was present.
+    pub has_multi_guest_layout_extra: bool,
+    /// Raw `multi_guest_layout_extra.origin_layout_style` enum value.
+    pub multi_guest_origin_layout_style: i32,
+    /// Raw `multi_guest_layout_extra.current_layout_style` enum value.
+    pub multi_guest_current_layout_style: i32,
+    /// Raw `multi_guest_layout_extra.origin_max_position`.
+    pub multi_guest_origin_max_position: i32,
+    /// Raw `multi_guest_layout_extra.current_max_position`.
+    pub multi_guest_current_max_position: i32,
+    /// Raw `multi_guest_layout_extra.enlarge_status` enum value.
+    pub multi_guest_enlarge_status: i32,
+    /// Raw `multi_guest_layout_extra.current_panel_layout_type`.
+    pub multi_guest_current_panel_layout_type: i32,
+    /// Whether `cohost_layout_extra` was present.
+    pub has_cohost_layout_extra: bool,
+    /// Raw `cohost_layout_extra.is_zoom_layout`.
+    pub cohost_is_zoom_layout: i32,
+    /// Raw `cohost_layout_extra.offset_y`.
+    pub cohost_offset_y: i32,
+    /// Raw `cohost_layout_extra.scene`.
+    pub cohost_scene: i32,
+    /// `cohost_layout_extra.local_layout_only`; false when absent.
+    pub cohost_local_layout_only: bool,
+    /// Raw `cohost_layout_extra.is_enlarge_mode`.
+    pub cohost_is_enlarge_mode: i32,
+    /// `cohost_layout_extra.disable_match_component`; false when absent.
+    pub cohost_disable_match_component: bool,
+    /// Raw `cohost_layout_extra.rematch_spot_id`.
+    pub cohost_rematch_spot_id: i32,
+}
+
+/// One user state of a [`LinkStateEvent`], normalised from
+/// `linkmic.common.LinkUserState`. The subject is a bare `Player` (user/room
+/// ids), not a `User` message, so no [`EventUser`] is fabricated. All
+/// enum-shaped codes stay raw numbers.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LinkStateUserState {
+    /// `user.user_id` from the nested player; 0 when absent.
+    pub user_id: i64,
+    /// `user.room_id` from the nested player; 0 when absent.
+    pub room_id: i64,
+    /// Wire `linkmic_id`, verbatim.
+    pub link_mic_id: String,
+    /// `pos.type`; 0 when the position block is absent.
+    pub pos_type: i32,
+    /// `pos.link.position`; 0 when absent.
+    pub pos_position: i32,
+    /// `pos.link.opt`; 0 when absent.
+    pub pos_opt: i32,
+    /// Raw `linked_time_nano` in server-defined units.
+    pub linked_time_nano: i64,
+    /// Raw `online_user_state` enum value.
+    pub online_user_state: i32,
+    /// Raw `audio_muted` (`MediaState`) enum value.
+    pub audio_muted: i32,
+    /// Raw `video_muted` (`MediaState`) enum value.
+    pub video_muted: i32,
+    /// Raw `rtc_connection` enum value.
+    pub rtc_connection: i32,
+    /// Raw `network_state` enum value.
+    pub network_state: i32,
+    /// `avatar.avatar_id`; 0 when the avatar block is absent.
+    pub avatar_id: i64,
+    pub linker_session_id: String,
+}
+
+/// A position identity (`linkmic.common.PosIdentity`), as carried in a
+/// [`LinkStateEvent`]'s `ui_pos` list. `value` is an identifier, never a
+/// credential.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LinkStatePosIdentity {
+    /// Raw `type` (`PosIdentityType`) enum value.
+    pub identity_type: i32,
+    pub value: String,
+}
+
+/// One spot of a [`LinkStateEvent`], normalised from
+/// `linkmic.common.SpotInfo`. The spot-extra detail beyond the flattened
+/// scalars remains in the retained raw envelope.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LinkStateSpot {
+    pub spot_id: i32,
+    /// `pos_identity.type` enum value; 0 when absent.
+    pub pos_identity_type: i32,
+    /// `pos_identity.value`, verbatim; empty when absent.
+    pub pos_identity_value: String,
+    /// Whether `multi_guest_spot_extra` was present.
+    pub has_multi_guest_spot_extra: bool,
+    /// `multi_guest_spot_extra.is_enlarged`; false when absent.
+    pub multi_guest_is_enlarged: bool,
+    /// Raw `multi_guest_spot_extra.spot_rank`; 0 when absent.
+    pub multi_guest_spot_rank: i32,
+    /// Raw `multi_guest_spot_extra.content_position_type`; 0 when absent.
+    pub multi_guest_content_position_type: i32,
+    /// Whether `cohost_spot_extra` was present.
+    pub has_cohost_spot_extra: bool,
+    /// `cohost_spot_extra.is_enlarged`; false when absent.
+    pub cohost_is_enlarged: bool,
+    /// Raw `cohost_spot_extra.content_type`; 0 when absent.
+    pub cohost_content_type: i32,
+    /// Raw `cohost_spot_extra.pre_enlarge_spot_id`; 0 when absent.
+    pub cohost_pre_enlarge_spot_id: i32,
+}
+
+/// A link-state update (`WebcastLinkStateMessage`): channel layout, user
+/// states, UI positions, spots and audio-mute channels for a linked room.
+///
+/// Bounded summary only: `user_states`, `ui_positions` and `spots` are each
+/// capped (at [`MAX_LINK_STATE_USER_STATES_PER_EVENT`],
+/// [`MAX_LINK_STATE_UI_POSITIONS_PER_EVENT`] and
+/// [`MAX_LINK_STATE_SPOTS_PER_EVENT`], with wire-total counts beside them)
+/// and `audio_muted_remote_channels` at
+/// [`MAX_LINK_STATE_MUTED_CHANNELS_PER_EVENT`]. All enum-shaped codes
+/// (`scene`, `state_type`, `linker_mode`, plus the per-user codes) stay raw
+/// numbers; no link state machine is invented. There is no single primary
+/// `User` — the per-user rows carry bare player ids — so
+/// [`LiveEvent::user`] is `None`. RTC connection detail beyond the raw enum
+/// codes is never a credential and is not carried.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LinkStateEvent {
+    /// Raw `channel_id`; kept signed.
+    pub channel_id: i64,
+    /// Raw `scene` enum value (`linkmic.common.Scene`).
+    pub scene: i32,
+    /// Raw `version`; kept signed.
+    pub version: i64,
+    /// Raw `need_ack`; kept as the wire value.
+    pub need_ack: i32,
+    /// Raw `client_send_time` in server-defined units.
+    pub client_send_time: i64,
+    /// Raw `state_type` enum value (`linkmic.common.StateType`).
+    pub state_type: i32,
+    /// Raw `linker_mode` enum value (`linkmic.common.LinkerMode`).
+    pub linker_mode: i32,
+    /// `wallpaper_url`, verbatim; never fetched or validated.
+    pub wallpaper_url: String,
+    /// `background.sticker_id`; empty when the background block is absent.
+    pub background_sticker_id: String,
+    /// Whether a `background` block was present.
+    pub has_background: bool,
+    /// `layout`, when sent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layout: Option<LinkStateLayoutSummary>,
+    /// Total user states on the wire, before capping `user_states`.
+    pub user_state_count: u64,
+    /// `user_states`, capped at [`MAX_LINK_STATE_USER_STATES_PER_EVENT`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub user_states: Vec<LinkStateUserState>,
+    /// `ui_pos`, capped at [`MAX_LINK_STATE_UI_POSITIONS_PER_EVENT`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ui_positions: Vec<LinkStatePosIdentity>,
+    /// Total spots on the wire, before capping `spots`.
+    pub spot_count: u64,
+    /// `spot_list`, capped at [`MAX_LINK_STATE_SPOTS_PER_EVENT`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub spots: Vec<LinkStateSpot>,
+    /// `audio_muted_remote_channels`, capped at
+    /// [`MAX_LINK_STATE_MUTED_CHANNELS_PER_EVENT`]; raw signed values.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub audio_muted_remote_channels: Vec<i64>,
+}
+
+/// An access-control (captcha) challenge (`WebcastAccessControlMessage`).
+///
+/// Only the presence of the challenge and its safe scalar metadata are
+/// carried. `captcha_record_id` is deliberately omitted: it is a verification
+/// identifier, and nothing here solves or exposes the verification material
+/// itself, which remains in the retained raw envelope. There is no nested
+/// `User` message, so [`LiveEvent::user`] is `None`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AccessControlEvent {
+    /// Whether a `captcha` block was present.
+    pub has_captcha: bool,
+    /// `captcha.room_id`; 0 when absent.
+    pub captcha_room_id: i64,
+    /// `captcha.verify_duration_in_sec`; 0 when absent.
+    pub verify_duration_in_sec: i64,
+}
+
+/// One card of a [`BoostCardEvent`], normalised from `BoostCard`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BoostCardSummary {
+    /// Wire `m_card_id`, renamed to its meaning; kept signed.
+    pub card_id: i64,
+    /// Raw `task_source`; meaning unconfirmed beyond its wire value.
+    pub task_source: i32,
+    /// Raw `task_id`; kept signed.
+    pub task_id: i64,
+}
+
+/// A boost-card update (`WebcastBoostCardMessage`).
+///
+/// `cards` is capped at [`MAX_BOOST_CARDS_PER_EVENT`]; `card_count` is the
+/// wire total before capping. There is no primary `User`, so
+/// [`LiveEvent::user`] is `None`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BoostCardEvent {
+    /// Total cards on the wire, before capping `cards`.
+    pub card_count: u64,
+    /// `cards`, capped at [`MAX_BOOST_CARDS_PER_EVENT`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cards: Vec<BoostCardSummary>,
+}
+
+/// A bottom-display notice (`WebcastBottomMessage`).
+///
+/// `content` is a plain wire string (not a `common.Text` block). All
+/// enum-shaped codes stay raw numbers. `violation_user_id` is a bare scalar
+/// with no nested `User` message, so [`LiveEvent::user`] is `None`. The
+/// `punish_info` detail block is not modelled (same rule as control events)
+/// and remains in the retained raw envelope; only its presence is carried.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BottomEvent {
+    pub content: String,
+    /// Raw `show_type` enum value.
+    pub show_type: i32,
+    /// Raw `text_type` enum value.
+    pub text_type: i32,
+    /// Raw `duration`; unit unconfirmed.
+    pub duration: i64,
+    /// Raw `biz_type` enum value.
+    pub biz_type: i32,
+    /// Raw `violation_user_id`; kept signed.
+    pub violation_user_id: i64,
+    /// Raw `style`; meaning unconfirmed beyond its wire value.
+    pub style: i32,
+    /// `detail_url`, verbatim; never fetched or validated.
+    pub detail_url: String,
+    /// Raw `float_style`.
+    pub float_style: i32,
+    /// Raw `float_icon_type` enum value.
+    pub float_icon_type: i32,
+    /// Whether a `punish_info` block was present.
+    pub has_punish_info: bool,
+}
+
+/// A capsule notice (`WebcastCapsuleMessage`).
+///
+/// Both text blocks are rendered only through the shared best-effort `Text`
+/// helper. The `biz_params` and `public_area_message_common` detail blocks
+/// are large and multi-shaped, so they are not modelled here — only the
+/// presence of `biz_params` is carried — and remain in the retained raw
+/// envelope. There is no primary `User`, so [`LiveEvent::user`] is `None`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CapsuleEvent {
+    /// Best-effort string form of `desc`.
+    pub description: String,
+    /// Best-effort string form of `button_text`.
+    pub button_text: String,
+    /// `schema`, verbatim; never fetched or validated.
+    pub schema: String,
+    /// Raw wire `type`; renamed to avoid the Rust keyword.
+    pub capsule_type: i32,
+    pub scene: String,
+    pub sub_scene: String,
+    /// Raw `style`; meaning unconfirmed beyond its wire value.
+    pub style: i32,
+    pub skip_fc: bool,
+    pub report_action: bool,
+    /// First usable URL from `icon`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon_url: Option<String>,
+    /// Whether a `biz_params` block was present.
+    pub has_biz_params: bool,
+}
+
+/// One caption content entry of a [`CaptionEvent`], normalised from
+/// `CaptionContent` (language tag plus plain content string).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CaptionContentSummary {
+    pub lang: String,
+    pub content: String,
+}
+
+/// A live caption (`WebcastCaptionMessage`).
+///
+/// `contents` is capped at [`MAX_CAPTION_CONTENTS_PER_EVENT`];
+/// `content_count` is the wire total before capping. Timing and sequence
+/// scalars stay raw. There is no primary `User`, so [`LiveEvent::user`] is
+/// `None`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CaptionEvent {
+    /// Raw `timestamp_ms` in server-defined units.
+    pub timestamp_ms: i64,
+    /// Raw `duration_ms`; unit is as named on the wire.
+    pub duration_ms: i64,
+    /// Raw `sentence_id`; kept signed.
+    pub sentence_id: i64,
+    /// Raw `sequence_id`; kept signed.
+    pub sequence_id: i64,
+    pub definite: bool,
+    /// Total caption contents on the wire, before capping `contents`.
+    pub content_count: u64,
+    /// `content`, capped at [`MAX_CAPTION_CONTENTS_PER_EVENT`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub contents: Vec<CaptionContentSummary>,
+}
+
+/// A game-rank notification (`WebcastGameRankNotifyMessage`).
+///
+/// `msg_type` stays a raw number and `notify_text` is rendered only through
+/// the shared best-effort `Text` helper. There is no primary `User`, so
+/// [`LiveEvent::user`] is `None`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GameRankNotifyEvent {
+    /// Raw `msg_type` enum value.
+    pub msg_type: i32,
+    /// Best-effort string form of `notify_text`.
+    pub notify_text: String,
+}
+
+/// Bounded summary of a nested room-notify block
+/// (`WebcastRoomNotifyMessage`), shared by the gift-broadcast,
+/// hourly-rank-reward and marquee-announcement events that embed one.
+///
+/// `flex_setting` is capped at [`MAX_ROOM_NOTIFY_FLEX_SETTINGS_PER_EVENT`].
+/// The user is carried as evidence inside the summary but is not presented
+/// as the enclosing event's primary user (see each event's docs). The
+/// `privilege_log_extra` block (which carries order identifiers) and the
+/// `event_tracking` block (gift-sub sender/receiver ids and order times) are
+/// deliberately not modelled, and the `extra` background/highlight detail
+/// beyond its duration is omitted; all of it remains in the retained raw
+/// envelope.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RoomNotifySummary {
+    /// Raw `notify_type`; kept signed.
+    pub notify_type: i64,
+    pub content: String,
+    /// `schema`, verbatim; never fetched or validated.
+    pub schema: String,
+    /// Raw `notify_class`; meaning unconfirmed beyond its wire value.
+    pub notify_class: i32,
+    pub source: String,
+    /// Raw `from_user_id`; kept signed.
+    pub from_user_id: i64,
+    /// Raw `to_anchor_id`; kept signed.
+    pub to_anchor_id: i64,
+    /// `extra.duration`; 0 when the extra block is absent.
+    pub extra_duration: i64,
+    /// Whether an `extra` block was present.
+    pub has_extra: bool,
+    /// `flex_setting`, capped at [`MAX_ROOM_NOTIFY_FLEX_SETTINGS_PER_EVENT`];
+    /// raw signed values.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub flex_setting: Vec<i64>,
+    /// The notify subject, when one was sent. Evidence only — not wired
+    /// into [`LiveEvent::user`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user: Option<EventUser>,
+}
+
+/// A gift broadcast (`WebcastGiftBroadcastMessage`): a room-wide gift
+/// announcement wrapping a room-notify block.
+///
+/// `from_user_id` is a bare scalar, so no [`EventUser`] is fabricated for it
+/// and [`LiveEvent::user`] is `None` (the notify's user is carried only
+/// inside the summary, as evidence).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GiftBroadcastEvent {
+    /// Raw `from_user_id`; kept signed.
+    pub from_user_id: i64,
+    /// First usable URL from `left_icon`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub left_icon_url: Option<String>,
+    /// `notify`, when sent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notify: Option<RoomNotifySummary>,
+}
+
+/// A gift prompt (`WebcastGiftPromptMessage`): a gifting-block/warning
+/// prompt shown to a viewer.
+///
+/// `order_id` is deliberately omitted: it is a payment-sensitive order
+/// identifier, and the stable struct must never carry order or payment
+/// secrets. It remains in the retained raw envelope. `block_num_days` stays
+/// raw. There is no primary `User`, so [`LiveEvent::user`] is `None`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GiftPromptEvent {
+    pub title: String,
+    pub body: String,
+    /// Raw `block_num_days`; kept as the wire value.
+    pub block_num_days: i32,
+    /// Raw `order_timestamp` in server-defined units (the order id itself
+    /// is omitted — see the struct docs).
+    pub order_timestamp: i64,
+    pub in_user_gifting_addiction_expr: bool,
+    /// `pop_up_schema`, verbatim; never fetched or validated.
+    pub pop_up_schema: String,
+}
+
+/// A guide prompt (`WebcastGuideMessage`).
+///
+/// All scalars stay raw numbers/strings exactly as sent. The optional
+/// `frequency_rule` block is flattened (0 when absent, with
+/// `has_frequency_rule` recording its presence). There is no primary
+/// `User`, so [`LiveEvent::user`] is `None`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GuideEvent {
+    /// Raw `guide_type`; kept signed.
+    pub guide_type: i64,
+    /// Raw `gift_id`; kept signed.
+    pub gift_id: i64,
+    pub description: String,
+    /// Raw `duration`; unit unconfirmed.
+    pub duration: i64,
+    /// Raw `display_style`; kept signed.
+    pub display_style: i64,
+    pub scene: String,
+    /// Whether a `frequency_rule` block was present.
+    pub has_frequency_rule: bool,
+    /// `frequency_rule.room_show_count`; 0 when absent.
+    pub frequency_room_show_count: i64,
+    /// `frequency_rule.day_show_count`; 0 when absent.
+    pub frequency_day_show_count: i64,
+}
+
+/// One winner of an [`HourlyRankRewardEvent`], normalised from
+/// `HourlyRankRewardInfo`. The avatar-border detail beyond its level, source
+/// and icon is not modelled — in particular its `privilege_log_extra` blocks
+/// (order identifiers) — and remains in the retained raw envelope.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HourlyRankWinner {
+    /// Raw `user_id`; kept signed.
+    pub user_id: i64,
+    /// Raw `asset_id`; kept signed.
+    pub asset_id: i64,
+    /// `notify`, when sent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notify: Option<RoomNotifySummary>,
+    /// `avatar_border.level`; 0 when absent.
+    pub avatar_border_level: i64,
+    /// `avatar_border.source`; empty when absent.
+    pub avatar_border_source: String,
+    /// First usable URL from `avatar_border.icon`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub avatar_border_icon_url: Option<String>,
+}
+
+/// An hourly-rank reward (`WebcastHourlyRankRewardMessage`).
+///
+/// `winners` is capped at [`MAX_HOURLY_RANK_WINNERS_PER_EVENT`];
+/// `winner_count` is the wire total before capping. Winners are bare ids
+/// (plus nested notify evidence), so [`LiveEvent::user`] is `None`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HourlyRankRewardEvent {
+    /// Total winners on the wire, before capping `winners`.
+    pub winner_count: u64,
+    /// `winners`, capped at [`MAX_HOURLY_RANK_WINNERS_PER_EVENT`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub winners: Vec<HourlyRankWinner>,
+}
+
+/// A live-game intro (`WebcastLiveGameIntroMessage`).
+///
+/// Distinct from the host's [`LiveIntroEvent`]: this carries only a rendered
+/// `content` text and whether rank info accompanies it. There is no primary
+/// `User`, so [`LiveEvent::user`] is `None`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LiveGameIntroEvent {
+    /// Best-effort string form of `content`.
+    pub content: String,
+    pub has_rank_info: bool,
+}
+
+/// One entity of a [`MarqueeAnnouncementEvent`], normalised from
+/// `MessageEntity`: a wrapper whose only modelled payload is its notify
+/// summary (kept as a wrapper so an entity sent without one still occupies
+/// its wire position).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MarqueeAnnouncementEntity {
+    /// `notify`, when sent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notify: Option<RoomNotifySummary>,
+}
+
+/// A marquee announcement (`WebcastMarqueeAnnouncementMessage`).
+///
+/// `entities` is capped at [`MAX_MARQUEE_ENTITIES_PER_EVENT`];
+/// `entity_count` is the wire total before capping. There is no primary
+/// `User`, so [`LiveEvent::user`] is `None`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MarqueeAnnouncementEvent {
+    pub message_scene: String,
+    /// Total entities on the wire, before capping `entities`.
+    pub entity_count: u64,
+    /// `message_entity`, capped at [`MAX_MARQUEE_ENTITIES_PER_EVENT`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub entities: Vec<MarqueeAnnouncementEntity>,
+}
+
+/// A message-detection report (`WebcastMsgDetectMessage`): the client
+/// reporting which detection/trigger conditions fired, with timing scalars.
+///
+/// All codes stay raw numbers and the nested condition/time blocks are
+/// flattened (0/false when absent, with `has_*` flags recording presence).
+/// There is no primary `User`, so [`LiveEvent::user`] is `None`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MsgDetectEvent {
+    /// Raw `d_type`; meaning unconfirmed beyond its wire value.
+    pub d_type: i32,
+    /// Raw `trigger_by`; meaning unconfirmed beyond its wire value.
+    pub trigger_by: i32,
+    /// `from_region`, verbatim.
+    pub from_region: String,
+    /// Whether a `t_condition` block was present.
+    pub has_trigger_condition: bool,
+    /// `t_condition.uplink_detect_http`; false when absent.
+    pub uplink_detect_http: bool,
+    /// `t_condition.uplink_detect_websocket`; false when absent.
+    pub uplink_detect_websocket: bool,
+    /// `t_condition.detect_p2p_msg`; false when absent.
+    pub detect_p2p_msg: bool,
+    /// `t_condition.detect_room_msg`; false when absent.
+    pub detect_room_msg: bool,
+    /// `t_condition.http_optimize`; false when absent.
+    pub http_optimize: bool,
+    /// Whether a `t_info` block was present.
+    pub has_time_info: bool,
+    /// `t_info.client_start_ms` in server-defined units; 0 when absent.
+    pub client_start_ms: i64,
+    /// `t_info.api_recv_time_ms` in server-defined units; 0 when absent.
+    pub api_recv_time_ms: i64,
+    /// `t_info.api_send_to_goim_ms` in server-defined units; 0 when absent.
+    pub api_send_to_goim_ms: i64,
+}
+
 /// The stable, listener-facing event API.
 ///
 /// This type never exposes generated Prost structs, so the schema version can
@@ -1967,6 +2531,34 @@ pub enum LiveEvent {
     LinkMicBattlePunishFinish(LinkMicBattlePunishFinishEvent),
     /// A link-microphone battle task update (`WebcastLinkmicBattleTaskMessage`).
     LinkMicBattleTask(LinkMicBattleTaskEvent),
+    /// A link-state update (`WebcastLinkStateMessage`).
+    LinkState(LinkStateEvent),
+    /// An access-control challenge (`WebcastAccessControlMessage`).
+    AccessControl(AccessControlEvent),
+    /// A boost-card update (`WebcastBoostCardMessage`).
+    BoostCard(BoostCardEvent),
+    /// A bottom-display notice (`WebcastBottomMessage`).
+    Bottom(BottomEvent),
+    /// A capsule notice (`WebcastCapsuleMessage`).
+    Capsule(CapsuleEvent),
+    /// A live caption (`WebcastCaptionMessage`).
+    Caption(CaptionEvent),
+    /// A game-rank notification (`WebcastGameRankNotifyMessage`).
+    GameRankNotify(GameRankNotifyEvent),
+    /// A gift broadcast (`WebcastGiftBroadcastMessage`).
+    GiftBroadcast(GiftBroadcastEvent),
+    /// A gift prompt (`WebcastGiftPromptMessage`).
+    GiftPrompt(GiftPromptEvent),
+    /// A guide prompt (`WebcastGuideMessage`).
+    Guide(GuideEvent),
+    /// An hourly-rank reward (`WebcastHourlyRankRewardMessage`).
+    HourlyRankReward(HourlyRankRewardEvent),
+    /// A live-game intro (`WebcastLiveGameIntroMessage`).
+    LiveGameIntro(LiveGameIntroEvent),
+    /// A marquee announcement (`WebcastMarqueeAnnouncementMessage`).
+    MarqueeAnnouncement(MarqueeAnnouncementEvent),
+    /// A message-detection report (`WebcastMsgDetectMessage`).
+    MsgDetect(MsgDetectEvent),
     /// A method with no descriptor in the pinned schema, retained structurally.
     ///
     /// `fields` are the top-level protobuf fields in wire order with bounded
@@ -2034,6 +2626,20 @@ impl LiveEvent {
             Self::LinkMicBattleItemCard(_) => crate::method::LINK_MIC_BATTLE_ITEM_CARD,
             Self::LinkMicBattlePunishFinish(_) => crate::method::LINK_MIC_BATTLE_PUNISH_FINISH,
             Self::LinkMicBattleTask(_) => crate::method::LINKMIC_BATTLE_TASK,
+            Self::LinkState(_) => crate::method::LINK_STATE,
+            Self::AccessControl(_) => crate::method::ACCESS_CONTROL,
+            Self::BoostCard(_) => crate::method::BOOST_CARD,
+            Self::Bottom(_) => crate::method::BOTTOM,
+            Self::Capsule(_) => crate::method::CAPSULE,
+            Self::Caption(_) => crate::method::CAPTION,
+            Self::GameRankNotify(_) => crate::method::GAME_RANK_NOTIFY,
+            Self::GiftBroadcast(_) => crate::method::GIFT_BROADCAST,
+            Self::GiftPrompt(_) => crate::method::GIFT_PROMPT,
+            Self::Guide(_) => crate::method::GUIDE,
+            Self::HourlyRankReward(_) => crate::method::HOURLY_RANK_REWARD,
+            Self::LiveGameIntro(_) => crate::method::LIVE_GAME_INTRO,
+            Self::MarqueeAnnouncement(_) => crate::method::MARQUEE_ANNOUNCEMENT,
+            Self::MsgDetect(_) => crate::method::MSG_DETECT,
             Self::Wire { method, .. } => method,
             Self::Unknown { method, .. } => method,
         }
@@ -2083,6 +2689,23 @@ impl LiveEvent {
             | Self::LinkMicBattleItemCard(_)
             | Self::LinkMicBattlePunishFinish(_)
             | Self::LinkMicBattleTask(_)
+            // The remaining methods carry only bare id scalars (or, for the
+            // notify-embedding ones, a user nested inside a summary), never
+            // one clear primary `User`.
+            | Self::LinkState(_)
+            | Self::AccessControl(_)
+            | Self::BoostCard(_)
+            | Self::Bottom(_)
+            | Self::Capsule(_)
+            | Self::Caption(_)
+            | Self::GameRankNotify(_)
+            | Self::GiftBroadcast(_)
+            | Self::GiftPrompt(_)
+            | Self::Guide(_)
+            | Self::HourlyRankReward(_)
+            | Self::LiveGameIntro(_)
+            | Self::MarqueeAnnouncement(_)
+            | Self::MsgDetect(_)
             | Self::Wire { .. }
             | Self::Unknown { .. } => None,
         }

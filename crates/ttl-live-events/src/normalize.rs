@@ -8,19 +8,28 @@ use prost::Message;
 use ttl_live_proto::messages::common::Text;
 use ttl_live_proto::messages::redenvelope::WebcastEnvelopeMessage;
 use ttl_live_proto::messages::{
-    Contributor, PollOptionInfo, UserFanTicket, WebcastBarrageMessage, WebcastChatMessage,
-    WebcastControlMessage, WebcastEmoteChatMessage, WebcastGiftDynamicRestrictionMessage,
-    WebcastGiftMessage, WebcastGiftPanelUpdateMessage, WebcastImDeleteMessage,
-    WebcastInRoomBannerMessage, WebcastLikeMessage, WebcastLinkMessage, WebcastLinkMicArmies,
-    WebcastLinkMicBattle, WebcastLinkMicBattleItemCard, WebcastLinkMicBattlePunishFinish,
-    WebcastLinkMicFanTicketMethod, WebcastLinkMicMethod, WebcastLinkmicBattleTaskMessage,
-    WebcastLiveIntroMessage, WebcastMemberMessage, WebcastPollMessage, WebcastQuestionNewMessage,
-    WebcastRankTextMessage, WebcastRoomMessage, WebcastRoomPinMessage, WebcastRoomUserSeqMessage,
+    BoostCard, CaptionContent, Contributor, HourlyRankRewardInfo, MessageEntity, PollOptionInfo,
+    UserFanTicket, WebcastAccessControlMessage, WebcastBarrageMessage, WebcastBoostCardMessage,
+    WebcastBottomMessage, WebcastCapsuleMessage, WebcastCaptionMessage, WebcastChatMessage,
+    WebcastControlMessage, WebcastEmoteChatMessage, WebcastGameRankNotifyMessage,
+    WebcastGiftBroadcastMessage, WebcastGiftDynamicRestrictionMessage, WebcastGiftMessage,
+    WebcastGiftPanelUpdateMessage, WebcastGiftPromptMessage, WebcastGuideMessage,
+    WebcastHourlyRankRewardMessage, WebcastImDeleteMessage, WebcastInRoomBannerMessage,
+    WebcastLikeMessage, WebcastLinkMessage, WebcastLinkMicArmies, WebcastLinkMicBattle,
+    WebcastLinkMicBattleItemCard, WebcastLinkMicBattlePunishFinish, WebcastLinkMicFanTicketMethod,
+    WebcastLinkMicMethod, WebcastLinkmicBattleTaskMessage, WebcastLiveGameIntroMessage,
+    WebcastLiveIntroMessage, WebcastMarqueeAnnouncementMessage, WebcastMemberMessage,
+    WebcastMsgDetectMessage, WebcastPollMessage, WebcastQuestionNewMessage, WebcastRankTextMessage,
+    WebcastRoomMessage, WebcastRoomNotifyMessage, WebcastRoomPinMessage, WebcastRoomUserSeqMessage,
     WebcastRoomVerifyMessage, WebcastSocialMessage, WebcastSubNotifyMessage,
     WebcastUnauthorizedMemberMessage, WebcastViewerPicksUpdateMessage,
 };
-use ttl_live_proto::webcast::im::{BizSpotInfo, WebcastLinkMicLayoutStateMessage};
-use ttl_live_proto::webcast::linkmic::common::{GroupChannelAllUser, GroupPlayer};
+use ttl_live_proto::webcast::im::{
+    BizSpotInfo, WebcastLinkMicLayoutStateMessage, WebcastLinkStateMessage,
+};
+use ttl_live_proto::webcast::linkmic::common::{
+    GroupChannelAllUser, GroupPlayer, LayoutState, LinkUserState, SpotInfo,
+};
 use ttl_live_proto::webcast::model::base::emoji::EmoteModel;
 use ttl_live_proto::webcast::model::base::user::BadgeStruct;
 use ttl_live_proto::webcast::model::base::ImageModel;
@@ -42,28 +51,37 @@ use ttl_live_proto::webcast::model::VoteUser;
 use url::Url;
 
 use crate::event::{
-    AccessRecallEvent, BannerEvent, BarrageEvent, BarrageEventParam, BattleAnchorSummary,
-    BattleArmyEntry, BattleArmyUser, BattleComboSummary, BattleInviteePermissionSummary,
-    BattleResultSummary, BattleSettingSummary, BattleSupportedAction, BattleTeamArmySummary,
-    BattleTeamMemberSummary, BattleTeamResultSummary, BattleTeamUserSummary, ChatEvent,
-    ControlEvent, EmoteChatEvent, EnvelopeEvent, GiftDynamicRestrictionEvent, GiftEvent,
+    AccessControlEvent, AccessRecallEvent, BannerEvent, BarrageEvent, BarrageEventParam,
+    BattleAnchorSummary, BattleArmyEntry, BattleArmyUser, BattleComboSummary,
+    BattleInviteePermissionSummary, BattleResultSummary, BattleSettingSummary,
+    BattleSupportedAction, BattleTeamArmySummary, BattleTeamMemberSummary, BattleTeamResultSummary,
+    BattleTeamUserSummary, BoostCardEvent, BoostCardSummary, BottomEvent, CapsuleEvent,
+    CaptionContentSummary, CaptionEvent, ChatEvent, ControlEvent, EmoteChatEvent, EnvelopeEvent,
+    GameRankNotifyEvent, GiftBroadcastEvent, GiftDynamicRestrictionEvent, GiftEvent,
     GiftPanelGalleryProgressEntry, GiftPanelGoalProgressEntry, GiftPanelRoomBasedGiftEntry,
-    GiftPanelUpdateEvent, GiftReceiverRestriction, GiftSceneRestriction, GoalPinInfo, GoalSubGoal,
-    GoalUpdateEvent, ImDeleteEvent, LikeEvent, LinkLayerContentSummary, LinkLayerEvent,
-    LinkMessageContentSummary, LinkMessageEvent, LinkMicArmiesEvent, LinkMicBattleEvent,
-    LinkMicBattleItemCardEvent, LinkMicBattlePunishFinishEvent, LinkMicBattleTaskEvent,
-    LinkMicEvent, LinkMicFanTicketEvent, LinkMicFanTicketUser, LinkMicLayoutSpot,
-    LinkMicLayoutStateEvent, LiveEmote, LiveEvent, LiveIntroBadge, LiveIntroEvent, MemberEvent,
-    PollEvent, PollOption, PollVoter, QuestionEvent, RankTextEvent, RoomEvent, RoomPinEvent,
-    RoomUserEvent, RoomVerifyEvent, SocialEvent, SubscribeEvent, UnauthorizedMemberEvent,
-    ViewerGiftPick, ViewerPicksUpdateEvent, MAX_BARRAGE_EVENT_PARAMS_PER_EVENT,
-    MAX_BATTLE_ENTRIES_PER_EVENT, MAX_BATTLE_USERS_PER_EVENT, MAX_EMOTES_PER_EVENT,
-    MAX_EMOTE_ID_LENGTH, MAX_EMOTE_URL_LENGTH, MAX_FAN_TICKET_USERS_PER_EVENT,
-    MAX_GIFT_PANEL_ENTRIES_PER_EVENT, MAX_GIFT_RESTRICTION_GIDS_PER_EVENT,
-    MAX_GIFT_RESTRICTION_RECEIVERS_PER_EVENT, MAX_GOAL_SUB_GOALS_PER_EVENT,
-    MAX_IM_DELETE_IDS_PER_EVENT, MAX_LINKED_USERS_PER_EVENT, MAX_LINK_MIC_LAYOUT_SPOTS_PER_EVENT,
-    MAX_LIVE_INTRO_BADGES_PER_EVENT, MAX_POLL_OPTIONS_PER_EVENT, MAX_POLL_VOTERS_PER_OPTION,
-    MAX_TEXT_PIECES_PER_TEXT, MAX_VIEWER_PICKS_PER_EVENT,
+    GiftPanelUpdateEvent, GiftPromptEvent, GiftReceiverRestriction, GiftSceneRestriction,
+    GoalPinInfo, GoalSubGoal, GoalUpdateEvent, GuideEvent, HourlyRankRewardEvent, HourlyRankWinner,
+    ImDeleteEvent, LikeEvent, LinkLayerContentSummary, LinkLayerEvent, LinkMessageContentSummary,
+    LinkMessageEvent, LinkMicArmiesEvent, LinkMicBattleEvent, LinkMicBattleItemCardEvent,
+    LinkMicBattlePunishFinishEvent, LinkMicBattleTaskEvent, LinkMicEvent, LinkMicFanTicketEvent,
+    LinkMicFanTicketUser, LinkMicLayoutSpot, LinkMicLayoutStateEvent, LinkStateEvent,
+    LinkStateLayoutSummary, LinkStatePosIdentity, LinkStateSpot, LinkStateUserState, LiveEmote,
+    LiveEvent, LiveGameIntroEvent, LiveIntroBadge, LiveIntroEvent, MarqueeAnnouncementEntity,
+    MarqueeAnnouncementEvent, MemberEvent, MsgDetectEvent, PollEvent, PollOption, PollVoter,
+    QuestionEvent, RankTextEvent, RoomEvent, RoomNotifySummary, RoomPinEvent, RoomUserEvent,
+    RoomVerifyEvent, SocialEvent, SubscribeEvent, UnauthorizedMemberEvent, ViewerGiftPick,
+    ViewerPicksUpdateEvent, MAX_BARRAGE_EVENT_PARAMS_PER_EVENT, MAX_BATTLE_ENTRIES_PER_EVENT,
+    MAX_BATTLE_USERS_PER_EVENT, MAX_BOOST_CARDS_PER_EVENT, MAX_CAPTION_CONTENTS_PER_EVENT,
+    MAX_EMOTES_PER_EVENT, MAX_EMOTE_ID_LENGTH, MAX_EMOTE_URL_LENGTH,
+    MAX_FAN_TICKET_USERS_PER_EVENT, MAX_GIFT_PANEL_ENTRIES_PER_EVENT,
+    MAX_GIFT_RESTRICTION_GIDS_PER_EVENT, MAX_GIFT_RESTRICTION_RECEIVERS_PER_EVENT,
+    MAX_GOAL_SUB_GOALS_PER_EVENT, MAX_HOURLY_RANK_WINNERS_PER_EVENT, MAX_IM_DELETE_IDS_PER_EVENT,
+    MAX_LINKED_USERS_PER_EVENT, MAX_LINK_MIC_LAYOUT_SPOTS_PER_EVENT,
+    MAX_LINK_STATE_MUTED_CHANNELS_PER_EVENT, MAX_LINK_STATE_SPOTS_PER_EVENT,
+    MAX_LINK_STATE_UI_POSITIONS_PER_EVENT, MAX_LINK_STATE_USER_STATES_PER_EVENT,
+    MAX_LIVE_INTRO_BADGES_PER_EVENT, MAX_MARQUEE_ENTITIES_PER_EVENT, MAX_POLL_OPTIONS_PER_EVENT,
+    MAX_POLL_VOTERS_PER_OPTION, MAX_ROOM_NOTIFY_FLEX_SETTINGS_PER_EVENT, MAX_TEXT_PIECES_PER_TEXT,
+    MAX_VIEWER_PICKS_PER_EVENT,
 };
 use crate::user::EventUser;
 
@@ -2214,6 +2232,389 @@ pub(crate) fn link_mic_battle_task(payload: &[u8]) -> Result<LiveEvent, prost::D
             .unwrap_or_default();
     }
     Ok(LiveEvent::LinkMicBattleTask(event))
+}
+
+pub(crate) fn link_state(payload: &[u8]) -> Result<LiveEvent, prost::DecodeError> {
+    let message = WebcastLinkStateMessage::decode(payload)?;
+    Ok(LiveEvent::LinkState(LinkStateEvent {
+        channel_id: message.channel_id,
+        scene: message.scene,
+        version: message.version,
+        need_ack: message.need_ack,
+        client_send_time: message.client_send_time,
+        state_type: message.state_type,
+        linker_mode: message.linker_mode,
+        wallpaper_url: message.wallpaper_url,
+        background_sticker_id: message
+            .background
+            .as_ref()
+            .map(|background| background.sticker_id.clone())
+            .unwrap_or_default(),
+        has_background: message.background.is_some(),
+        layout: message.layout.as_ref().map(link_state_layout),
+        user_state_count: message.user_states.len() as u64,
+        user_states: message
+            .user_states
+            .iter()
+            .take(MAX_LINK_STATE_USER_STATES_PER_EVENT)
+            .map(link_state_user_state)
+            .collect(),
+        ui_positions: message
+            .ui_pos
+            .iter()
+            .take(MAX_LINK_STATE_UI_POSITIONS_PER_EVENT)
+            .map(|pos| LinkStatePosIdentity {
+                identity_type: pos.r#type,
+                value: pos.value.clone(),
+            })
+            .collect(),
+        spot_count: message.spot_list.len() as u64,
+        spots: message
+            .spot_list
+            .iter()
+            .take(MAX_LINK_STATE_SPOTS_PER_EVENT)
+            .map(link_state_spot)
+            .collect(),
+        audio_muted_remote_channels: capped_ids(
+            &message.audio_muted_remote_channels,
+            MAX_LINK_STATE_MUTED_CHANNELS_PER_EVENT,
+        ),
+    }))
+}
+
+fn link_state_layout(layout: &LayoutState) -> LinkStateLayoutSummary {
+    let multi = layout.multi_guest_layout_extra.as_ref();
+    let cohost = layout.cohost_layout_extra.as_ref();
+    LinkStateLayoutSummary {
+        layout_id: layout.layout_id.clone(),
+        layout_key: layout.layout_key.clone(),
+        has_multi_guest_layout_extra: multi.is_some(),
+        multi_guest_origin_layout_style: multi.map(|extra| extra.origin_layout_style).unwrap_or(0),
+        multi_guest_current_layout_style: multi
+            .map(|extra| extra.current_layout_style)
+            .unwrap_or(0),
+        multi_guest_origin_max_position: multi.map(|extra| extra.origin_max_position).unwrap_or(0),
+        multi_guest_current_max_position: multi
+            .map(|extra| extra.current_max_position)
+            .unwrap_or(0),
+        multi_guest_enlarge_status: multi.map(|extra| extra.enlarge_status).unwrap_or(0),
+        multi_guest_current_panel_layout_type: multi
+            .map(|extra| extra.current_panel_layout_type)
+            .unwrap_or(0),
+        has_cohost_layout_extra: cohost.is_some(),
+        cohost_is_zoom_layout: cohost.map(|extra| extra.is_zoom_layout).unwrap_or(0),
+        cohost_offset_y: cohost.map(|extra| extra.offset_y).unwrap_or(0),
+        cohost_scene: cohost.map(|extra| extra.scene).unwrap_or(0),
+        cohost_local_layout_only: cohost.map(|extra| extra.local_layout_only).unwrap_or(false),
+        cohost_is_enlarge_mode: cohost.map(|extra| extra.is_enlarge_mode).unwrap_or(0),
+        cohost_disable_match_component: cohost
+            .map(|extra| extra.disable_match_component)
+            .unwrap_or(false),
+        cohost_rematch_spot_id: cohost.map(|extra| extra.rematch_spot_id).unwrap_or(0),
+    }
+}
+
+fn link_state_user_state(state: &LinkUserState) -> LinkStateUserState {
+    let player = state.user.as_ref();
+    let pos = state.pos.as_ref();
+    let link = pos.and_then(|pos| pos.link.as_ref());
+    LinkStateUserState {
+        user_id: player.map(|player| player.user_id).unwrap_or(0),
+        room_id: player.map(|player| player.room_id).unwrap_or(0),
+        link_mic_id: state.linkmic_id.clone(),
+        pos_type: pos.map(|pos| pos.r#type).unwrap_or(0),
+        pos_position: link.map(|link| link.position).unwrap_or(0),
+        pos_opt: link.map(|link| link.opt).unwrap_or(0),
+        linked_time_nano: state.linked_time_nano,
+        online_user_state: state.online_user_state,
+        audio_muted: state.audio_muted,
+        video_muted: state.video_muted,
+        rtc_connection: state.rtc_connection,
+        network_state: state.network_state,
+        avatar_id: state
+            .avatar
+            .as_ref()
+            .map(|avatar| avatar.avatar_id)
+            .unwrap_or(0),
+        linker_session_id: state.linker_session_id.clone(),
+    }
+}
+
+fn link_state_spot(spot: &SpotInfo) -> LinkStateSpot {
+    let multi = spot.multi_guest_spot_extra.as_ref();
+    let cohost = spot.cohost_spot_extra.as_ref();
+    LinkStateSpot {
+        spot_id: spot.spot_id,
+        pos_identity_type: spot
+            .pos_identity
+            .as_ref()
+            .map(|pos| pos.r#type)
+            .unwrap_or(0),
+        pos_identity_value: spot
+            .pos_identity
+            .as_ref()
+            .map(|pos| pos.value.clone())
+            .unwrap_or_default(),
+        has_multi_guest_spot_extra: multi.is_some(),
+        multi_guest_is_enlarged: multi.map(|extra| extra.is_enlarged).unwrap_or(false),
+        multi_guest_spot_rank: multi.map(|extra| extra.spot_rank).unwrap_or(0),
+        multi_guest_content_position_type: multi
+            .map(|extra| extra.content_position_type)
+            .unwrap_or(0),
+        has_cohost_spot_extra: cohost.is_some(),
+        cohost_is_enlarged: cohost.map(|extra| extra.is_enlarged).unwrap_or(false),
+        cohost_content_type: cohost.map(|extra| extra.content_type).unwrap_or(0),
+        cohost_pre_enlarge_spot_id: cohost.map(|extra| extra.pre_enlarge_spot_id).unwrap_or(0),
+    }
+}
+
+pub(crate) fn access_control(payload: &[u8]) -> Result<LiveEvent, prost::DecodeError> {
+    let message = WebcastAccessControlMessage::decode(payload)?;
+    // `captcha_record_id` is a verification identifier and is deliberately
+    // never read into the stable struct (see `AccessControlEvent`).
+    let captcha = message.captcha.as_ref();
+    Ok(LiveEvent::AccessControl(AccessControlEvent {
+        has_captcha: captcha.is_some(),
+        captcha_room_id: captcha.map(|captcha| captcha.room_id).unwrap_or(0),
+        verify_duration_in_sec: captcha
+            .map(|captcha| captcha.verify_duration_in_sec)
+            .unwrap_or(0),
+    }))
+}
+
+pub(crate) fn boost_card(payload: &[u8]) -> Result<LiveEvent, prost::DecodeError> {
+    let message = WebcastBoostCardMessage::decode(payload)?;
+    Ok(LiveEvent::BoostCard(BoostCardEvent {
+        card_count: message.cards.len() as u64,
+        cards: message
+            .cards
+            .iter()
+            .take(MAX_BOOST_CARDS_PER_EVENT)
+            .map(boost_card_summary)
+            .collect(),
+    }))
+}
+
+fn boost_card_summary(card: &BoostCard) -> BoostCardSummary {
+    BoostCardSummary {
+        card_id: card.m_card_id,
+        task_source: card.task_source,
+        task_id: card.task_id,
+    }
+}
+
+pub(crate) fn bottom(payload: &[u8]) -> Result<LiveEvent, prost::DecodeError> {
+    let message = WebcastBottomMessage::decode(payload)?;
+    Ok(LiveEvent::Bottom(BottomEvent {
+        content: message.content,
+        show_type: message.show_type,
+        text_type: message.text_type,
+        duration: message.duration,
+        biz_type: message.biz_type,
+        violation_user_id: message.violation_user_id,
+        style: message.style,
+        detail_url: message.detail_url,
+        float_style: message.float_style,
+        float_icon_type: message.float_icon_type,
+        has_punish_info: message.punish_info.is_some(),
+    }))
+}
+
+pub(crate) fn capsule(payload: &[u8]) -> Result<LiveEvent, prost::DecodeError> {
+    let message = WebcastCapsuleMessage::decode(payload)?;
+    Ok(LiveEvent::Capsule(CapsuleEvent {
+        description: text_string(message.desc.as_ref()),
+        button_text: text_string(message.button_text.as_ref()),
+        schema: message.schema,
+        capsule_type: message.r#type,
+        scene: message.scene,
+        sub_scene: message.sub_scene,
+        style: message.style,
+        skip_fc: message.skip_fc,
+        report_action: message.report_action,
+        icon_url: first_model_image_url(message.icon.as_ref()),
+        has_biz_params: message.biz_params.is_some(),
+    }))
+}
+
+pub(crate) fn caption(payload: &[u8]) -> Result<LiveEvent, prost::DecodeError> {
+    let message = WebcastCaptionMessage::decode(payload)?;
+    Ok(LiveEvent::Caption(CaptionEvent {
+        timestamp_ms: message.timestamp_ms,
+        duration_ms: message.duration_ms,
+        sentence_id: message.sentence_id,
+        sequence_id: message.sequence_id,
+        definite: message.definite,
+        content_count: message.content.len() as u64,
+        contents: message
+            .content
+            .iter()
+            .take(MAX_CAPTION_CONTENTS_PER_EVENT)
+            .map(caption_content_summary)
+            .collect(),
+    }))
+}
+
+fn caption_content_summary(content: &CaptionContent) -> CaptionContentSummary {
+    CaptionContentSummary {
+        lang: content.lang.clone(),
+        content: content.content.clone(),
+    }
+}
+
+pub(crate) fn game_rank_notify(payload: &[u8]) -> Result<LiveEvent, prost::DecodeError> {
+    let message = WebcastGameRankNotifyMessage::decode(payload)?;
+    Ok(LiveEvent::GameRankNotify(GameRankNotifyEvent {
+        msg_type: message.msg_type,
+        notify_text: text_string(message.notify_text.as_ref()),
+    }))
+}
+
+/// Bounded summary of a nested room-notify block. The
+/// `privilege_log_extra` (order identifiers) and `event_tracking` detail
+/// blocks are never read here (see [`RoomNotifySummary`]).
+fn room_notify_summary(notify: &WebcastRoomNotifyMessage) -> RoomNotifySummary {
+    RoomNotifySummary {
+        notify_type: notify.notify_type,
+        content: notify.content.clone(),
+        schema: notify.schema.clone(),
+        notify_class: notify.notify_class,
+        source: notify.source.clone(),
+        from_user_id: notify.from_user_id,
+        to_anchor_id: notify.to_anchor_id,
+        extra_duration: notify
+            .extra
+            .as_ref()
+            .map(|extra| extra.duration)
+            .unwrap_or(0),
+        has_extra: notify.extra.is_some(),
+        flex_setting: capped_ids(
+            &notify.flex_setting,
+            MAX_ROOM_NOTIFY_FLEX_SETTINGS_PER_EVENT,
+        ),
+        user: notify
+            .user
+            .as_ref()
+            .map(|user| EventUser::normalize(Some(user))),
+    }
+}
+
+pub(crate) fn gift_broadcast(payload: &[u8]) -> Result<LiveEvent, prost::DecodeError> {
+    let message = WebcastGiftBroadcastMessage::decode(payload)?;
+    Ok(LiveEvent::GiftBroadcast(GiftBroadcastEvent {
+        from_user_id: message.from_user_id,
+        left_icon_url: first_model_image_url(message.left_icon.as_ref()),
+        notify: message.notify.as_ref().map(room_notify_summary),
+    }))
+}
+
+pub(crate) fn gift_prompt(payload: &[u8]) -> Result<LiveEvent, prost::DecodeError> {
+    let message = WebcastGiftPromptMessage::decode(payload)?;
+    // `order_id` is deliberately never read into the stable struct: it is a
+    // payment-sensitive order identifier (see `GiftPromptEvent`).
+    Ok(LiveEvent::GiftPrompt(GiftPromptEvent {
+        title: message.title,
+        body: message.body,
+        block_num_days: message.block_num_days,
+        order_timestamp: message.order_timestamp,
+        in_user_gifting_addiction_expr: message.in_user_gifting_addiction_expr,
+        pop_up_schema: message.pop_up_schema,
+    }))
+}
+
+pub(crate) fn guide(payload: &[u8]) -> Result<LiveEvent, prost::DecodeError> {
+    let message = WebcastGuideMessage::decode(payload)?;
+    let frequency = message.frequency_rule.as_ref();
+    Ok(LiveEvent::Guide(GuideEvent {
+        guide_type: message.guide_type,
+        gift_id: message.gift_id,
+        description: message.description,
+        duration: message.duration,
+        display_style: message.display_style,
+        scene: message.scene,
+        has_frequency_rule: frequency.is_some(),
+        frequency_room_show_count: frequency.map(|rule| rule.room_show_count).unwrap_or(0),
+        frequency_day_show_count: frequency.map(|rule| rule.day_show_count).unwrap_or(0),
+    }))
+}
+
+pub(crate) fn hourly_rank_reward(payload: &[u8]) -> Result<LiveEvent, prost::DecodeError> {
+    let message = WebcastHourlyRankRewardMessage::decode(payload)?;
+    Ok(LiveEvent::HourlyRankReward(HourlyRankRewardEvent {
+        winner_count: message.winners.len() as u64,
+        winners: message
+            .winners
+            .iter()
+            .take(MAX_HOURLY_RANK_WINNERS_PER_EVENT)
+            .map(hourly_rank_winner)
+            .collect(),
+    }))
+}
+
+fn hourly_rank_winner(winner: &HourlyRankRewardInfo) -> HourlyRankWinner {
+    let border = winner.avatar_border.as_ref();
+    HourlyRankWinner {
+        user_id: winner.user_id,
+        asset_id: winner.asset_id,
+        notify: winner.notify.as_ref().map(room_notify_summary),
+        avatar_border_level: border.map(|border| border.level).unwrap_or(0),
+        avatar_border_source: border
+            .map(|border| border.source.clone())
+            .unwrap_or_default(),
+        avatar_border_icon_url: border
+            .and_then(|border| first_model_image_url(border.icon.as_ref())),
+    }
+}
+
+pub(crate) fn live_game_intro(payload: &[u8]) -> Result<LiveEvent, prost::DecodeError> {
+    let message = WebcastLiveGameIntroMessage::decode(payload)?;
+    Ok(LiveEvent::LiveGameIntro(LiveGameIntroEvent {
+        content: text_string(message.content.as_ref()),
+        has_rank_info: message.has_rank_info,
+    }))
+}
+
+pub(crate) fn marquee_announcement(payload: &[u8]) -> Result<LiveEvent, prost::DecodeError> {
+    let message = WebcastMarqueeAnnouncementMessage::decode(payload)?;
+    Ok(LiveEvent::MarqueeAnnouncement(MarqueeAnnouncementEvent {
+        message_scene: message.message_scene,
+        entity_count: message.message_entity.len() as u64,
+        entities: message
+            .message_entity
+            .iter()
+            .take(MAX_MARQUEE_ENTITIES_PER_EVENT)
+            .map(marquee_entity)
+            .collect(),
+    }))
+}
+
+fn marquee_entity(entity: &MessageEntity) -> MarqueeAnnouncementEntity {
+    MarqueeAnnouncementEntity {
+        notify: entity.notify.as_ref().map(room_notify_summary),
+    }
+}
+
+pub(crate) fn msg_detect(payload: &[u8]) -> Result<LiveEvent, prost::DecodeError> {
+    let message = WebcastMsgDetectMessage::decode(payload)?;
+    let condition = message.t_condition.as_ref();
+    let time_info = message.t_info.as_ref();
+    Ok(LiveEvent::MsgDetect(MsgDetectEvent {
+        d_type: message.d_type,
+        trigger_by: message.trigger_by,
+        from_region: message.from_region,
+        has_trigger_condition: condition.is_some(),
+        uplink_detect_http: condition.map(|c| c.uplink_detect_http).unwrap_or(false),
+        uplink_detect_websocket: condition
+            .map(|c| c.uplink_detect_websocket)
+            .unwrap_or(false),
+        detect_p2p_msg: condition.map(|c| c.detect_p2p_msg).unwrap_or(false),
+        detect_room_msg: condition.map(|c| c.detect_room_msg).unwrap_or(false),
+        http_optimize: condition.map(|c| c.http_optimize).unwrap_or(false),
+        has_time_info: time_info.is_some(),
+        client_start_ms: time_info.map(|info| info.client_start_ms).unwrap_or(0),
+        api_recv_time_ms: time_info.map(|info| info.api_recv_time_ms).unwrap_or(0),
+        api_send_to_goim_ms: time_info.map(|info| info.api_send_to_goim_ms).unwrap_or(0),
+    }))
 }
 
 /// First `cap` ids in wire order, raw signed values preserved.

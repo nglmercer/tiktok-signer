@@ -6,45 +6,63 @@
 //! gift dynamic restriction; and for the link-mic/link-layer/battle group:
 //! link layer, link message, link-mic layout state, link-mic armies,
 //! link-mic battle, battle item card, battle punish finish and battle
-//! task. Each test encodes a synthetic prost message and
-//! asserts the normalised output, following the emote tests' style.
+//! task; and for the remaining schema-backed group: link state, access
+//! control, boost card, bottom, capsule, caption, game-rank notify, gift
+//! broadcast, gift prompt, guide, hourly-rank reward, live-game intro,
+//! marquee announcement and msg-detect. Each test encodes a synthetic
+//! prost message and asserts the normalised output, following the emote
+//! tests' style.
 
 use std::collections::HashMap;
 
 use prost::Message;
 use ttl_live_events::{
     decode_event, method, ControlKind, LiveEvent, MAX_BARRAGE_EVENT_PARAMS_PER_EVENT,
-    MAX_BATTLE_ENTRIES_PER_EVENT, MAX_BATTLE_USERS_PER_EVENT, MAX_FAN_TICKET_USERS_PER_EVENT,
+    MAX_BATTLE_ENTRIES_PER_EVENT, MAX_BATTLE_USERS_PER_EVENT, MAX_BOOST_CARDS_PER_EVENT,
+    MAX_CAPTION_CONTENTS_PER_EVENT, MAX_FAN_TICKET_USERS_PER_EVENT,
     MAX_GIFT_PANEL_ENTRIES_PER_EVENT, MAX_GIFT_RESTRICTION_GIDS_PER_EVENT,
     MAX_GIFT_RESTRICTION_RECEIVERS_PER_EVENT, MAX_GOAL_SUB_GOALS_PER_EVENT,
-    MAX_IM_DELETE_IDS_PER_EVENT, MAX_LINKED_USERS_PER_EVENT, MAX_LINK_MIC_LAYOUT_SPOTS_PER_EVENT,
-    MAX_LIVE_INTRO_BADGES_PER_EVENT, MAX_POLL_OPTIONS_PER_EVENT, MAX_POLL_VOTERS_PER_OPTION,
-    MAX_VIEWER_PICKS_PER_EVENT,
+    MAX_HOURLY_RANK_WINNERS_PER_EVENT, MAX_IM_DELETE_IDS_PER_EVENT, MAX_LINKED_USERS_PER_EVENT,
+    MAX_LINK_MIC_LAYOUT_SPOTS_PER_EVENT, MAX_LINK_STATE_MUTED_CHANNELS_PER_EVENT,
+    MAX_LINK_STATE_SPOTS_PER_EVENT, MAX_LINK_STATE_UI_POSITIONS_PER_EVENT,
+    MAX_LINK_STATE_USER_STATES_PER_EVENT, MAX_LIVE_INTRO_BADGES_PER_EVENT,
+    MAX_MARQUEE_ENTITIES_PER_EVENT, MAX_POLL_OPTIONS_PER_EVENT, MAX_POLL_VOTERS_PER_OPTION,
+    MAX_ROOM_NOTIFY_FLEX_SETTINGS_PER_EVENT, MAX_VIEWER_PICKS_PER_EVENT,
 };
 use ttl_live_proto::messages::common::{Text, TextPiece};
 use ttl_live_proto::messages::redenvelope::{MessageRedEnvelopInfo, WebcastEnvelopeMessage};
 use ttl_live_proto::messages::{
-    AnchorPair, AwardCardNotice, BarrageEvent as BarrageEventProto, BattleInviteeGiftPermission,
-    FanTicketRoomNoticeContent, GalleryData, GiftInfo, GoalData, LinkerCreateContent,
-    LinkmicUserToastContent, PollBasicInfo, PollEndContent, PollOptionInfo, PollStartContent,
-    PollUpdateVotesContent, Progress, Question, RightLabel, RoomBasedGiftData, RoomBasedGifts,
-    SpecialEffectNotice, TeamUsersInfo, TemplateContent, TitleData, UseCriticalStrikeCard,
+    AccessControlCaptcha, AnchorPair, AwardCardNotice, BarrageEvent as BarrageEventProto,
+    BattleInviteeGiftPermission, BoostCard, CapsuleBizParams, CaptionContent,
+    FanTicketRoomNoticeContent, GalleryData, GiftInfo, GoalData, GuideMessageFrequencyRule,
+    HourlyRankRewardInfo, LinkerCreateContent, LinkmicUserToastContent, MessageEntity,
+    PollBasicInfo, PollEndContent, PollOptionInfo, PollStartContent, PollUpdateVotesContent,
+    Progress, PunishEventInfo, Question, RightLabel, RoomBasedGiftData, RoomBasedGifts,
+    RoomNotifyMessageEventTracking, RoomNotifyMessageExtra, SpecialEffectNotice, TeamUsersInfo,
+    TemplateContent, TimeInfo, TitleData, TriggerCondition, UseCriticalStrikeCard,
     UseExtraTimeCard, UseVaultGloveCard, UserCountdownInfo, UserFanTicket, UserPlayInfo,
-    WebcastBarrageMessage, WebcastChatMessage, WebcastControlMessage,
-    WebcastGiftDynamicRestrictionMessage, WebcastGiftPanelUpdateMessage, WebcastImDeleteMessage,
+    WebcastAccessControlMessage, WebcastBarrageMessage, WebcastBoostCardMessage,
+    WebcastBottomMessage, WebcastCapsuleMessage, WebcastCaptionMessage, WebcastChatMessage,
+    WebcastControlMessage, WebcastGameRankNotifyMessage, WebcastGiftBroadcastMessage,
+    WebcastGiftDynamicRestrictionMessage, WebcastGiftPanelUpdateMessage, WebcastGiftPromptMessage,
+    WebcastGuideMessage, WebcastHourlyRankRewardMessage, WebcastImDeleteMessage,
     WebcastInRoomBannerMessage, WebcastLinkMessage, WebcastLinkMicArmies, WebcastLinkMicBattle,
     WebcastLinkMicBattleItemCard, WebcastLinkMicBattlePunishFinish, WebcastLinkMicFanTicketMethod,
-    WebcastLinkMicMethod, WebcastLinkmicBattleTaskMessage, WebcastLiveIntroMessage,
+    WebcastLinkMicMethod, WebcastLinkmicBattleTaskMessage, WebcastLiveGameIntroMessage,
+    WebcastLiveIntroMessage, WebcastMarqueeAnnouncementMessage, WebcastMsgDetectMessage,
     WebcastPollMessage, WebcastQuestionNewMessage, WebcastRankTextMessage, WebcastRoomMessage,
-    WebcastRoomPinMessage, WebcastRoomVerifyMessage, WebcastSubNotifyMessage,
-    WebcastUnauthorizedMemberMessage, WebcastViewerPicksUpdateMessage,
+    WebcastRoomNotifyMessage, WebcastRoomPinMessage, WebcastRoomVerifyMessage,
+    WebcastSubNotifyMessage, WebcastUnauthorizedMemberMessage, WebcastViewerPicksUpdateMessage,
 };
 use ttl_live_proto::webcast::im::{
     BizLayoutState, BizSpotExtra, BizSpotInfo, CoHostBizLayoutExtra, JustDanceLayoutExtra,
     MultiGuestBizLayoutExtra, MultiGuestBizSpotExtra, SoundWareEffectExtra,
-    WebcastLinkMicLayoutStateMessage,
+    WebcastLinkMicLayoutStateMessage, WebcastLinkStateMessage,
 };
-use ttl_live_proto::webcast::linkmic::common::{PosIdentity, SpotInfo};
+use ttl_live_proto::webcast::linkmic::common::{
+    AvatarState, BackGroundImageState, CohostTypeLayoutExtra, CohostTypeSpotExtra, LayoutState,
+    LinkUserState, MultiGuestLayoutExtra, MultiGuestSpotExtra, PosIdentity, SpotInfo,
+};
 use ttl_live_proto::webcast::message::proto::RankUserEnigmaInfo;
 use ttl_live_proto::webcast::model::base::user::{
     BadgeStruct, ImageBadge, PrivilegeLogExtra, StringBadge, TextBadge, User,
@@ -72,7 +90,8 @@ use ttl_live_proto::webcast::model::message::battle::{
 };
 use ttl_live_proto::webcast::model::message::linkcore::{
     AllListUser, CreateChannelContent, InviteContent, LeaveContent, LinkLayerListUser,
-    PermitApplyContent, Player, RtcEngineConfig, RtcExtraInfo, WebcastLinkLayerMessage,
+    LinkPosition, MicPositionData, PermitApplyContent, Player, RtcEngineConfig, RtcExtraInfo,
+    WebcastLinkLayerMessage,
 };
 use ttl_live_proto::webcast::model::message::linker::invite_message::LinkerInviteContent;
 use ttl_live_proto::webcast::model::message::linker::reply_message::{
@@ -81,7 +100,7 @@ use ttl_live_proto::webcast::model::message::linker::reply_message::{
 use ttl_live_proto::webcast::model::viewer_picks::{
     GiftPick, GiftPickWithScore, ViewerPicksHeaderImage, ViewerPicksInfo,
 };
-use ttl_live_proto::webcast::model::{Gift as GiftDetail, VoteUser};
+use ttl_live_proto::webcast::model::{BorderInfo, Gift as GiftDetail, VoteUser};
 use ttl_live_proto::webcast::shared::message::CommonMessageData;
 
 fn user(id: i64, nickname: &str) -> User {
@@ -3249,9 +3268,964 @@ fn malformed_payloads_degrade_to_unknown_for_every_new_method() {
         ttl_live_events::method::LINK_MIC_BATTLE_ITEM_CARD,
         ttl_live_events::method::LINK_MIC_BATTLE_PUNISH_FINISH,
         ttl_live_events::method::LINKMIC_BATTLE_TASK,
+        ttl_live_events::method::LINK_STATE,
+        ttl_live_events::method::ACCESS_CONTROL,
+        ttl_live_events::method::BOOST_CARD,
+        ttl_live_events::method::BOTTOM,
+        ttl_live_events::method::CAPSULE,
+        ttl_live_events::method::CAPTION,
+        ttl_live_events::method::GAME_RANK_NOTIFY,
+        ttl_live_events::method::GIFT_BROADCAST,
+        ttl_live_events::method::GIFT_PROMPT,
+        ttl_live_events::method::GUIDE,
+        ttl_live_events::method::HOURLY_RANK_REWARD,
+        ttl_live_events::method::LIVE_GAME_INTRO,
+        ttl_live_events::method::MARQUEE_ANNOUNCEMENT,
+        ttl_live_events::method::MSG_DETECT,
     ] {
         let event = decode_event(method, &garbage);
         assert!(event.is_unknown(), "{method}: {event:?}");
         assert_eq!(event.method(), method);
+    }
+}
+
+fn link_state_spot_proto(spot_id: i32) -> SpotInfo {
+    SpotInfo {
+        spot_id,
+        pos_identity: Some(PosIdentity {
+            r#type: 1,
+            value: format!("rtc-{spot_id}"),
+            ..Default::default()
+        }),
+        multi_guest_spot_extra: Some(MultiGuestSpotExtra {
+            is_enlarged: true,
+            spot_rank: 3,
+            content_position_type: 1,
+            ..Default::default()
+        }),
+        cohost_spot_extra: Some(CohostTypeSpotExtra {
+            is_enlarged: false,
+            content_type: 4,
+            pre_enlarge_spot_id: 8,
+            ..Default::default()
+        }),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn link_state_roundtrip() {
+    let payload = WebcastLinkStateMessage {
+        channel_id: 7,
+        scene: 4,
+        version: 3,
+        need_ack: 1,
+        layout: Some(LayoutState {
+            layout_id: "layout-1".to_owned(),
+            layout_key: "grid".to_owned(),
+            multi_guest_layout_extra: Some(MultiGuestLayoutExtra {
+                origin_layout_style: 1,
+                current_layout_style: 3,
+                origin_max_position: 6,
+                current_max_position: 4,
+                enlarge_status: 1,
+                current_panel_layout_type: 2,
+                ..Default::default()
+            }),
+            cohost_layout_extra: Some(CohostTypeLayoutExtra {
+                is_zoom_layout: 1,
+                offset_y: -5,
+                scene: 2,
+                local_layout_only: true,
+                is_enlarge_mode: 3,
+                disable_match_component: true,
+                rematch_spot_id: 9,
+                ..Default::default()
+            }),
+            ..Default::default()
+        }),
+        user_states: vec![LinkUserState {
+            user: Some(Player {
+                room_id: 100,
+                user_id: 42,
+                ..Default::default()
+            }),
+            linkmic_id: "lm-1".to_owned(),
+            pos: Some(MicPositionData {
+                r#type: 1,
+                link: Some(LinkPosition {
+                    position: 2,
+                    opt: 5,
+                    ..Default::default()
+                }),
+                ..Default::default()
+            }),
+            linked_time_nano: 1_700_000_000,
+            online_user_state: 1,
+            audio_muted: 2,
+            video_muted: 1,
+            rtc_connection: 1,
+            network_state: 2,
+            avatar: Some(AvatarState {
+                avatar_id: 77,
+                ..Default::default()
+            }),
+            linker_session_id: "sess-1".to_owned(),
+            ..Default::default()
+        }],
+        client_send_time: 1_700_000_100,
+        state_type: 10,
+        background: Some(BackGroundImageState {
+            sticker_id: "sticker-1".to_owned(),
+            ..Default::default()
+        }),
+        wallpaper_url: "https://cdn.example/wall.webp".to_owned(),
+        ui_pos: vec![PosIdentity {
+            r#type: 3,
+            value: "42".to_owned(),
+            ..Default::default()
+        }],
+        spot_list: vec![link_state_spot_proto(2)],
+        audio_muted_remote_channels: vec![-1, 55],
+        linker_mode: 2,
+        ..Default::default()
+    }
+    .encode_to_vec();
+
+    let event = decode_event(method::LINK_STATE, &payload);
+    assert_eq!(event.method(), method::LINK_STATE);
+    let LiveEvent::LinkState(state) = &event else {
+        panic!("expected link state, got {event:?}");
+    };
+    assert_eq!(state.channel_id, 7);
+    assert_eq!(state.scene, 4, "raw scene code preserved");
+    assert_eq!(state.version, 3);
+    assert_eq!(state.need_ack, 1);
+    assert_eq!(state.client_send_time, 1_700_000_100);
+    assert_eq!(state.state_type, 10, "raw state_type code preserved");
+    assert_eq!(state.linker_mode, 2, "raw linker_mode code preserved");
+    assert_eq!(state.wallpaper_url, "https://cdn.example/wall.webp");
+    assert_eq!(state.background_sticker_id, "sticker-1");
+    assert!(state.has_background);
+    let layout = state.layout.as_ref().expect("layout summary");
+    assert_eq!(layout.layout_id, "layout-1");
+    assert_eq!(layout.layout_key, "grid");
+    assert!(layout.has_multi_guest_layout_extra);
+    assert_eq!(layout.multi_guest_origin_layout_style, 1);
+    assert_eq!(layout.multi_guest_current_layout_style, 3);
+    assert_eq!(layout.multi_guest_origin_max_position, 6);
+    assert_eq!(layout.multi_guest_current_max_position, 4);
+    assert_eq!(layout.multi_guest_enlarge_status, 1);
+    assert_eq!(layout.multi_guest_current_panel_layout_type, 2);
+    assert!(layout.has_cohost_layout_extra);
+    assert_eq!(layout.cohost_is_zoom_layout, 1);
+    assert_eq!(layout.cohost_offset_y, -5);
+    assert_eq!(layout.cohost_scene, 2);
+    assert!(layout.cohost_local_layout_only);
+    assert_eq!(layout.cohost_is_enlarge_mode, 3);
+    assert!(layout.cohost_disable_match_component);
+    assert_eq!(layout.cohost_rematch_spot_id, 9);
+    assert_eq!(state.user_state_count, 1);
+    assert_eq!(state.user_states.len(), 1);
+    let user_state = &state.user_states[0];
+    assert_eq!(user_state.user_id, 42);
+    assert_eq!(user_state.room_id, 100);
+    assert_eq!(user_state.link_mic_id, "lm-1");
+    assert_eq!(user_state.pos_type, 1);
+    assert_eq!(user_state.pos_position, 2);
+    assert_eq!(user_state.pos_opt, 5);
+    assert_eq!(user_state.linked_time_nano, 1_700_000_000);
+    assert_eq!(user_state.online_user_state, 1);
+    assert_eq!(user_state.audio_muted, 2);
+    assert_eq!(user_state.video_muted, 1);
+    assert_eq!(user_state.rtc_connection, 1);
+    assert_eq!(user_state.network_state, 2);
+    assert_eq!(user_state.avatar_id, 77);
+    assert_eq!(user_state.linker_session_id, "sess-1");
+    assert_eq!(state.ui_positions.len(), 1);
+    assert_eq!(state.ui_positions[0].identity_type, 3);
+    assert_eq!(state.ui_positions[0].value, "42");
+    assert_eq!(state.spot_count, 1);
+    assert_eq!(state.spots.len(), 1);
+    let spot = &state.spots[0];
+    assert_eq!(spot.spot_id, 2);
+    assert_eq!(spot.pos_identity_type, 1);
+    assert_eq!(spot.pos_identity_value, "rtc-2");
+    assert!(spot.has_multi_guest_spot_extra);
+    assert!(spot.multi_guest_is_enlarged);
+    assert_eq!(spot.multi_guest_spot_rank, 3);
+    assert_eq!(spot.multi_guest_content_position_type, 1);
+    assert!(spot.has_cohost_spot_extra);
+    assert!(!spot.cohost_is_enlarged);
+    assert_eq!(spot.cohost_content_type, 4);
+    assert_eq!(spot.cohost_pre_enlarge_spot_id, 8);
+    assert_eq!(state.audio_muted_remote_channels, [-1, 55]);
+    assert!(event.user().is_none(), "per-user rows are bare player ids");
+    let json = serde_json::to_string(&event).unwrap();
+    assert!(json.contains("\"type\":\"link_state\""), "{json}");
+
+    let bare = WebcastLinkStateMessage::default().encode_to_vec();
+    let LiveEvent::LinkState(bare) = decode_event(method::LINK_STATE, &bare) else {
+        panic!("expected link state");
+    };
+    assert_eq!(bare, ttl_live_events::LinkStateEvent::default());
+}
+
+#[test]
+fn link_state_lists_are_capped() {
+    let payload = WebcastLinkStateMessage {
+        user_states: (0..MAX_LINK_STATE_USER_STATES_PER_EVENT + 2)
+            .map(|_| LinkUserState::default())
+            .collect(),
+        ui_pos: (0..MAX_LINK_STATE_UI_POSITIONS_PER_EVENT + 2)
+            .map(|_| PosIdentity::default())
+            .collect(),
+        spot_list: (0..MAX_LINK_STATE_SPOTS_PER_EVENT + 2)
+            .map(|i| link_state_spot_proto(i as i32))
+            .collect(),
+        audio_muted_remote_channels: (0..MAX_LINK_STATE_MUTED_CHANNELS_PER_EVENT as i64 + 3)
+            .collect(),
+        ..Default::default()
+    }
+    .encode_to_vec();
+    let LiveEvent::LinkState(state) = decode_event(method::LINK_STATE, &payload) else {
+        panic!("expected link state");
+    };
+    assert_eq!(
+        state.user_states.len(),
+        MAX_LINK_STATE_USER_STATES_PER_EVENT
+    );
+    assert_eq!(
+        state.user_state_count,
+        (MAX_LINK_STATE_USER_STATES_PER_EVENT + 2) as u64,
+        "count reports the wire total before capping"
+    );
+    assert_eq!(
+        state.ui_positions.len(),
+        MAX_LINK_STATE_UI_POSITIONS_PER_EVENT
+    );
+    assert_eq!(state.spots.len(), MAX_LINK_STATE_SPOTS_PER_EVENT);
+    assert_eq!(
+        state.spot_count,
+        (MAX_LINK_STATE_SPOTS_PER_EVENT + 2) as u64
+    );
+    assert_eq!(
+        state.audio_muted_remote_channels.len(),
+        MAX_LINK_STATE_MUTED_CHANNELS_PER_EVENT
+    );
+}
+
+#[test]
+fn access_control_roundtrip() {
+    let payload = WebcastAccessControlMessage {
+        captcha: Some(AccessControlCaptcha {
+            captcha_record_id: 987_654_321,
+            room_id: 555,
+            verify_duration_in_sec: 120,
+            ..Default::default()
+        }),
+        ..Default::default()
+    }
+    .encode_to_vec();
+
+    let event = decode_event(method::ACCESS_CONTROL, &payload);
+    assert_eq!(event.method(), method::ACCESS_CONTROL);
+    let LiveEvent::AccessControl(control) = &event else {
+        panic!("expected access control, got {event:?}");
+    };
+    assert!(control.has_captcha);
+    assert_eq!(control.captcha_room_id, 555);
+    assert_eq!(control.verify_duration_in_sec, 120);
+    assert!(event.user().is_none());
+    // The verification identifier never reaches the stable struct.
+    let json = serde_json::to_string(&event).unwrap();
+    assert!(!json.contains("987654321"), "{json}");
+
+    let bare = WebcastAccessControlMessage::default().encode_to_vec();
+    let LiveEvent::AccessControl(bare) = decode_event(method::ACCESS_CONTROL, &bare) else {
+        panic!("expected access control");
+    };
+    assert_eq!(bare, ttl_live_events::AccessControlEvent::default());
+}
+
+fn boost_card_proto(card_id: i64) -> BoostCard {
+    BoostCard {
+        m_card_id: card_id,
+        task_source: 2,
+        task_id: 77,
+        ..Default::default()
+    }
+}
+
+#[test]
+fn boost_card_roundtrip() {
+    let payload = WebcastBoostCardMessage {
+        cards: vec![boost_card_proto(-9), boost_card_proto(101)],
+        ..Default::default()
+    }
+    .encode_to_vec();
+
+    let event = decode_event(method::BOOST_CARD, &payload);
+    let LiveEvent::BoostCard(boost) = &event else {
+        panic!("expected boost card, got {event:?}");
+    };
+    assert_eq!(boost.card_count, 2);
+    assert_eq!(boost.cards.len(), 2);
+    assert_eq!(boost.cards[0].card_id, -9, "raw signed card id preserved");
+    assert_eq!(boost.cards[0].task_source, 2);
+    assert_eq!(boost.cards[0].task_id, 77);
+    assert_eq!(boost.cards[1].card_id, 101);
+    assert!(event.user().is_none());
+
+    let bare = WebcastBoostCardMessage::default().encode_to_vec();
+    let LiveEvent::BoostCard(bare) = decode_event(method::BOOST_CARD, &bare) else {
+        panic!("expected boost card");
+    };
+    assert_eq!(bare, ttl_live_events::BoostCardEvent::default());
+}
+
+#[test]
+fn boost_cards_are_capped() {
+    let payload = WebcastBoostCardMessage {
+        cards: (0..MAX_BOOST_CARDS_PER_EVENT as i64 + 3)
+            .map(boost_card_proto)
+            .collect(),
+        ..Default::default()
+    }
+    .encode_to_vec();
+    let LiveEvent::BoostCard(boost) = decode_event(method::BOOST_CARD, &payload) else {
+        panic!("expected boost card");
+    };
+    assert_eq!(boost.cards.len(), MAX_BOOST_CARDS_PER_EVENT);
+    assert_eq!(
+        boost.card_count,
+        (MAX_BOOST_CARDS_PER_EVENT + 3) as u64,
+        "card_count reports the wire total before capping"
+    );
+}
+
+#[test]
+fn bottom_roundtrip() {
+    let payload = WebcastBottomMessage {
+        content: "bottom text".to_owned(),
+        show_type: 2,
+        text_type: 3,
+        duration: 4000,
+        biz_type: 1,
+        violation_user_id: -12,
+        punish_info: Some(PunishEventInfo::default()),
+        style: 5,
+        detail_url: "https://example.com/detail".to_owned(),
+        float_style: 6,
+        float_icon_type: 7,
+        ..Default::default()
+    }
+    .encode_to_vec();
+
+    let event = decode_event(method::BOTTOM, &payload);
+    let LiveEvent::Bottom(bottom) = &event else {
+        panic!("expected bottom, got {event:?}");
+    };
+    assert_eq!(bottom.content, "bottom text");
+    assert_eq!(bottom.show_type, 2, "raw code preserved");
+    assert_eq!(bottom.text_type, 3);
+    assert_eq!(bottom.duration, 4000);
+    assert_eq!(bottom.biz_type, 1);
+    assert_eq!(bottom.violation_user_id, -12, "raw signed id preserved");
+    assert_eq!(bottom.style, 5);
+    assert_eq!(bottom.detail_url, "https://example.com/detail");
+    assert_eq!(bottom.float_style, 6);
+    assert_eq!(bottom.float_icon_type, 7);
+    assert!(bottom.has_punish_info);
+    assert!(event.user().is_none());
+
+    let bare = WebcastBottomMessage::default().encode_to_vec();
+    let LiveEvent::Bottom(bare) = decode_event(method::BOTTOM, &bare) else {
+        panic!("expected bottom");
+    };
+    assert_eq!(bare, ttl_live_events::BottomEvent::default());
+}
+
+#[test]
+fn capsule_roundtrip() {
+    let payload = WebcastCapsuleMessage {
+        icon: Some(image("https://cdn.example/capsule.webp")),
+        desc: Some(Text {
+            pieces: vec![TextPiece {
+                string_value: "capsule ".to_owned(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        }),
+        button_text: Some(text("Open")),
+        schema: "sslocal://capsule".to_owned(),
+        r#type: 3,
+        scene: "capsule_scene".to_owned(),
+        biz_params: Some(CapsuleBizParams::default()),
+        sub_scene: "sub".to_owned(),
+        style: 2,
+        skip_fc: true,
+        report_action: true,
+        ..Default::default()
+    }
+    .encode_to_vec();
+
+    let event = decode_event(method::CAPSULE, &payload);
+    let LiveEvent::Capsule(capsule) = &event else {
+        panic!("expected capsule, got {event:?}");
+    };
+    assert_eq!(capsule.description, "capsule ");
+    assert_eq!(capsule.button_text, "Open");
+    assert_eq!(capsule.schema, "sslocal://capsule");
+    assert_eq!(capsule.capsule_type, 3, "raw type code preserved");
+    assert_eq!(capsule.scene, "capsule_scene");
+    assert_eq!(capsule.sub_scene, "sub");
+    assert_eq!(capsule.style, 2);
+    assert!(capsule.skip_fc);
+    assert!(capsule.report_action);
+    assert_eq!(
+        capsule.icon_url.as_deref(),
+        Some("https://cdn.example/capsule.webp")
+    );
+    assert!(capsule.has_biz_params);
+    assert!(event.user().is_none());
+
+    let bare = WebcastCapsuleMessage::default().encode_to_vec();
+    let LiveEvent::Capsule(bare) = decode_event(method::CAPSULE, &bare) else {
+        panic!("expected capsule");
+    };
+    assert_eq!(bare, ttl_live_events::CapsuleEvent::default());
+}
+
+#[test]
+fn caption_roundtrip() {
+    let payload = WebcastCaptionMessage {
+        timestamp_ms: 1000,
+        duration_ms: 250,
+        content: vec![
+            CaptionContent {
+                lang: "en".to_owned(),
+                content: "hello".to_owned(),
+                ..Default::default()
+            },
+            CaptionContent {
+                lang: "fr".to_owned(),
+                content: "bonjour".to_owned(),
+                ..Default::default()
+            },
+        ],
+        sentence_id: 11,
+        sequence_id: 12,
+        definite: true,
+        ..Default::default()
+    }
+    .encode_to_vec();
+
+    let event = decode_event(method::CAPTION, &payload);
+    let LiveEvent::Caption(caption) = &event else {
+        panic!("expected caption, got {event:?}");
+    };
+    assert_eq!(caption.timestamp_ms, 1000);
+    assert_eq!(caption.duration_ms, 250);
+    assert_eq!(caption.sentence_id, 11);
+    assert_eq!(caption.sequence_id, 12);
+    assert!(caption.definite);
+    assert_eq!(caption.content_count, 2);
+    assert_eq!(caption.contents.len(), 2);
+    assert_eq!(caption.contents[0].lang, "en");
+    assert_eq!(caption.contents[0].content, "hello");
+    assert_eq!(caption.contents[1].lang, "fr");
+    assert_eq!(caption.contents[1].content, "bonjour");
+    assert!(event.user().is_none());
+
+    let bare = WebcastCaptionMessage::default().encode_to_vec();
+    let LiveEvent::Caption(bare) = decode_event(method::CAPTION, &bare) else {
+        panic!("expected caption");
+    };
+    assert_eq!(bare, ttl_live_events::CaptionEvent::default());
+}
+
+#[test]
+fn caption_contents_are_capped() {
+    let payload = WebcastCaptionMessage {
+        content: (0..MAX_CAPTION_CONTENTS_PER_EVENT + 2)
+            .map(|_| CaptionContent {
+                lang: "en".to_owned(),
+                content: "x".to_owned(),
+                ..Default::default()
+            })
+            .collect(),
+        ..Default::default()
+    }
+    .encode_to_vec();
+    let LiveEvent::Caption(caption) = decode_event(method::CAPTION, &payload) else {
+        panic!("expected caption");
+    };
+    assert_eq!(caption.contents.len(), MAX_CAPTION_CONTENTS_PER_EVENT);
+    assert_eq!(
+        caption.content_count,
+        (MAX_CAPTION_CONTENTS_PER_EVENT + 2) as u64
+    );
+}
+
+#[test]
+fn game_rank_notify_roundtrip() {
+    let payload = WebcastGameRankNotifyMessage {
+        msg_type: 4,
+        notify_text: Some(Text {
+            pieces: vec![TextPiece {
+                string_value: "rank up".to_owned(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        }),
+        ..Default::default()
+    }
+    .encode_to_vec();
+
+    let event = decode_event(method::GAME_RANK_NOTIFY, &payload);
+    let LiveEvent::GameRankNotify(notify) = &event else {
+        panic!("expected game rank notify, got {event:?}");
+    };
+    assert_eq!(notify.msg_type, 4, "raw code preserved");
+    assert_eq!(notify.notify_text, "rank up");
+    assert!(event.user().is_none());
+
+    let bare = WebcastGameRankNotifyMessage::default().encode_to_vec();
+    let LiveEvent::GameRankNotify(bare) = decode_event(method::GAME_RANK_NOTIFY, &bare) else {
+        panic!("expected game rank notify");
+    };
+    assert_eq!(bare, ttl_live_events::GameRankNotifyEvent::default());
+}
+
+fn room_notify() -> WebcastRoomNotifyMessage {
+    WebcastRoomNotifyMessage {
+        schema: "sslocal://notify".to_owned(),
+        notify_type: 42,
+        content: "notify content".to_owned(),
+        user: Some(user(31, "NotifyUser")),
+        extra: Some(RoomNotifyMessageExtra {
+            duration: 3000,
+            ..Default::default()
+        }),
+        notify_class: 2,
+        flex_setting: vec![1, -2, 3],
+        source: "notify_source".to_owned(),
+        from_user_id: 31,
+        privilege_log_extra: Some(PrivilegeLogExtra {
+            privilege_order_id: "must-not-be-carried".to_owned(),
+            ..Default::default()
+        }),
+        to_anchor_id: 99,
+        event_tracking: Some(RoomNotifyMessageEventTracking {
+            gift_sub_sender_id: 111,
+            gift_sub_receiver_id: 222,
+            anchor_id: 99,
+            gift_sub_order_create_time: 333,
+            ..Default::default()
+        }),
+        ..Default::default()
+    }
+}
+
+fn assert_room_notify_summary(summary: &ttl_live_events::RoomNotifySummary) {
+    assert_eq!(summary.notify_type, 42);
+    assert_eq!(summary.content, "notify content");
+    assert_eq!(summary.schema, "sslocal://notify");
+    assert_eq!(summary.notify_class, 2);
+    assert_eq!(summary.source, "notify_source");
+    assert_eq!(summary.from_user_id, 31);
+    assert_eq!(summary.to_anchor_id, 99);
+    assert_eq!(summary.extra_duration, 3000);
+    assert!(summary.has_extra);
+    assert_eq!(summary.flex_setting, [1, -2, 3]);
+    assert_eq!(
+        summary.user.as_ref().map(|found| found.unique_id.as_str()),
+        Some("notifyuser")
+    );
+}
+
+#[test]
+fn gift_broadcast_roundtrip() {
+    let payload = WebcastGiftBroadcastMessage {
+        from_user_id: 42,
+        left_icon: Some(image("https://cdn.example/left.webp")),
+        notify: Some(room_notify()),
+        ..Default::default()
+    }
+    .encode_to_vec();
+
+    let event = decode_event(method::GIFT_BROADCAST, &payload);
+    let LiveEvent::GiftBroadcast(broadcast) = &event else {
+        panic!("expected gift broadcast, got {event:?}");
+    };
+    assert_eq!(broadcast.from_user_id, 42);
+    assert_eq!(
+        broadcast.left_icon_url.as_deref(),
+        Some("https://cdn.example/left.webp")
+    );
+    let notify = broadcast.notify.as_ref().expect("notify summary");
+    assert_room_notify_summary(notify);
+    assert!(
+        event.user().is_none(),
+        "from_user_id is a bare scalar; the notify user is nested evidence"
+    );
+    // Order-bearing notify detail never reaches the stable struct.
+    let json = serde_json::to_string(&event).unwrap();
+    assert!(!json.contains("must-not-be-carried"), "{json}");
+
+    let bare = WebcastGiftBroadcastMessage::default().encode_to_vec();
+    let LiveEvent::GiftBroadcast(bare) = decode_event(method::GIFT_BROADCAST, &bare) else {
+        panic!("expected gift broadcast");
+    };
+    assert_eq!(bare, ttl_live_events::GiftBroadcastEvent::default());
+}
+
+#[test]
+fn room_notify_flex_setting_is_capped() {
+    let mut notify = room_notify();
+    notify.flex_setting = (0..MAX_ROOM_NOTIFY_FLEX_SETTINGS_PER_EVENT as i64 + 3).collect();
+    let payload = WebcastGiftBroadcastMessage {
+        notify: Some(notify),
+        ..Default::default()
+    }
+    .encode_to_vec();
+    let LiveEvent::GiftBroadcast(broadcast) = decode_event(method::GIFT_BROADCAST, &payload) else {
+        panic!("expected gift broadcast");
+    };
+    let summary = broadcast.notify.as_ref().expect("notify summary");
+    assert_eq!(
+        summary.flex_setting.len(),
+        MAX_ROOM_NOTIFY_FLEX_SETTINGS_PER_EVENT
+    );
+}
+
+#[test]
+fn gift_prompt_roundtrip() {
+    let payload = WebcastGiftPromptMessage {
+        title: "prompt title".to_owned(),
+        body: "prompt body".to_owned(),
+        block_num_days: 7,
+        order_id: "must-not-be-carried-order".to_owned(),
+        order_timestamp: 1_700_000_400,
+        in_user_gifting_addiction_expr: true,
+        pop_up_schema: "sslocal://gift_prompt".to_owned(),
+        ..Default::default()
+    }
+    .encode_to_vec();
+
+    let event = decode_event(method::GIFT_PROMPT, &payload);
+    let LiveEvent::GiftPrompt(prompt) = &event else {
+        panic!("expected gift prompt, got {event:?}");
+    };
+    assert_eq!(prompt.title, "prompt title");
+    assert_eq!(prompt.body, "prompt body");
+    assert_eq!(prompt.block_num_days, 7);
+    assert_eq!(prompt.order_timestamp, 1_700_000_400);
+    assert!(prompt.in_user_gifting_addiction_expr);
+    assert_eq!(prompt.pop_up_schema, "sslocal://gift_prompt");
+    assert!(event.user().is_none());
+    // The payment-sensitive order id is deliberately omitted.
+    let json = serde_json::to_string(&event).unwrap();
+    assert!(!json.contains("must-not-be-carried-order"), "{json}");
+
+    let bare = WebcastGiftPromptMessage::default().encode_to_vec();
+    let LiveEvent::GiftPrompt(bare) = decode_event(method::GIFT_PROMPT, &bare) else {
+        panic!("expected gift prompt");
+    };
+    assert_eq!(bare, ttl_live_events::GiftPromptEvent::default());
+}
+
+#[test]
+fn guide_roundtrip() {
+    let payload = WebcastGuideMessage {
+        guide_type: 3,
+        gift_id: 88,
+        description: "guide desc".to_owned(),
+        duration: 5000,
+        display_style: 2,
+        scene: "guide_scene".to_owned(),
+        frequency_rule: Some(GuideMessageFrequencyRule {
+            room_show_count: 4,
+            day_show_count: 9,
+            ..Default::default()
+        }),
+        ..Default::default()
+    }
+    .encode_to_vec();
+
+    let event = decode_event(method::GUIDE, &payload);
+    let LiveEvent::Guide(guide) = &event else {
+        panic!("expected guide, got {event:?}");
+    };
+    assert_eq!(guide.guide_type, 3);
+    assert_eq!(guide.gift_id, 88);
+    assert_eq!(guide.description, "guide desc");
+    assert_eq!(guide.duration, 5000);
+    assert_eq!(guide.display_style, 2);
+    assert_eq!(guide.scene, "guide_scene");
+    assert!(guide.has_frequency_rule);
+    assert_eq!(guide.frequency_room_show_count, 4);
+    assert_eq!(guide.frequency_day_show_count, 9);
+    assert!(event.user().is_none());
+
+    let bare = WebcastGuideMessage::default().encode_to_vec();
+    let LiveEvent::Guide(bare) = decode_event(method::GUIDE, &bare) else {
+        panic!("expected guide");
+    };
+    assert_eq!(bare, ttl_live_events::GuideEvent::default());
+}
+
+fn hourly_winner(user_id: i64) -> HourlyRankRewardInfo {
+    HourlyRankRewardInfo {
+        user_id,
+        asset_id: 77,
+        notify: Some(room_notify()),
+        avatar_border: Some(BorderInfo {
+            icon: Some(image("https://cdn.example/border.webp")),
+            level: 5,
+            source: "border_src".to_owned(),
+            border_privilege_log_extra: Some(PrivilegeLogExtra {
+                privilege_order_id: "must-not-be-carried".to_owned(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        }),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn hourly_rank_reward_roundtrip() {
+    let payload = WebcastHourlyRankRewardMessage {
+        winners: vec![hourly_winner(42)],
+        ..Default::default()
+    }
+    .encode_to_vec();
+
+    let event = decode_event(method::HOURLY_RANK_REWARD, &payload);
+    let LiveEvent::HourlyRankReward(reward) = &event else {
+        panic!("expected hourly rank reward, got {event:?}");
+    };
+    assert_eq!(reward.winner_count, 1);
+    assert_eq!(reward.winners.len(), 1);
+    let winner = &reward.winners[0];
+    assert_eq!(winner.user_id, 42);
+    assert_eq!(winner.asset_id, 77);
+    assert_room_notify_summary(winner.notify.as_ref().expect("notify summary"));
+    assert_eq!(winner.avatar_border_level, 5);
+    assert_eq!(winner.avatar_border_source, "border_src");
+    assert_eq!(
+        winner.avatar_border_icon_url.as_deref(),
+        Some("https://cdn.example/border.webp")
+    );
+    assert!(event.user().is_none());
+    let json = serde_json::to_string(&event).unwrap();
+    assert!(!json.contains("must-not-be-carried"), "{json}");
+
+    let bare = WebcastHourlyRankRewardMessage::default().encode_to_vec();
+    let LiveEvent::HourlyRankReward(bare) = decode_event(method::HOURLY_RANK_REWARD, &bare) else {
+        panic!("expected hourly rank reward");
+    };
+    assert_eq!(bare, ttl_live_events::HourlyRankRewardEvent::default());
+}
+
+#[test]
+fn hourly_rank_winners_are_capped() {
+    let payload = WebcastHourlyRankRewardMessage {
+        winners: (0..MAX_HOURLY_RANK_WINNERS_PER_EVENT as i64 + 2)
+            .map(hourly_winner)
+            .collect(),
+        ..Default::default()
+    }
+    .encode_to_vec();
+    let LiveEvent::HourlyRankReward(reward) = decode_event(method::HOURLY_RANK_REWARD, &payload)
+    else {
+        panic!("expected hourly rank reward");
+    };
+    assert_eq!(reward.winners.len(), MAX_HOURLY_RANK_WINNERS_PER_EVENT);
+    assert_eq!(
+        reward.winner_count,
+        (MAX_HOURLY_RANK_WINNERS_PER_EVENT + 2) as u64
+    );
+}
+
+#[test]
+fn live_game_intro_roundtrip() {
+    let payload = WebcastLiveGameIntroMessage {
+        content: Some(Text {
+            pieces: vec![TextPiece {
+                string_value: "game intro".to_owned(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        }),
+        has_rank_info: true,
+        ..Default::default()
+    }
+    .encode_to_vec();
+
+    let event = decode_event(method::LIVE_GAME_INTRO, &payload);
+    let LiveEvent::LiveGameIntro(intro) = &event else {
+        panic!("expected live game intro, got {event:?}");
+    };
+    assert_eq!(intro.content, "game intro");
+    assert!(intro.has_rank_info);
+    assert!(event.user().is_none());
+
+    let bare = WebcastLiveGameIntroMessage::default().encode_to_vec();
+    let LiveEvent::LiveGameIntro(bare) = decode_event(method::LIVE_GAME_INTRO, &bare) else {
+        panic!("expected live game intro");
+    };
+    assert_eq!(bare, ttl_live_events::LiveGameIntroEvent::default());
+}
+
+#[test]
+fn marquee_announcement_roundtrip() {
+    let payload = WebcastMarqueeAnnouncementMessage {
+        message_scene: "marquee_scene".to_owned(),
+        message_entity: vec![
+            MessageEntity {
+                notify: Some(room_notify()),
+                ..Default::default()
+            },
+            MessageEntity::default(),
+        ],
+        ..Default::default()
+    }
+    .encode_to_vec();
+
+    let event = decode_event(method::MARQUEE_ANNOUNCEMENT, &payload);
+    let LiveEvent::MarqueeAnnouncement(marquee) = &event else {
+        panic!("expected marquee announcement, got {event:?}");
+    };
+    assert_eq!(marquee.message_scene, "marquee_scene");
+    assert_eq!(marquee.entity_count, 2);
+    assert_eq!(marquee.entities.len(), 2);
+    assert_room_notify_summary(
+        marquee.entities[0]
+            .notify
+            .as_ref()
+            .expect("first entity notify"),
+    );
+    assert!(
+        marquee.entities[1].notify.is_none(),
+        "an empty entity keeps its wire position without a summary"
+    );
+    assert!(event.user().is_none());
+    let json = serde_json::to_string(&event).unwrap();
+    assert!(!json.contains("must-not-be-carried"), "{json}");
+
+    let bare = WebcastMarqueeAnnouncementMessage::default().encode_to_vec();
+    let LiveEvent::MarqueeAnnouncement(bare) = decode_event(method::MARQUEE_ANNOUNCEMENT, &bare)
+    else {
+        panic!("expected marquee announcement");
+    };
+    assert_eq!(bare, ttl_live_events::MarqueeAnnouncementEvent::default());
+}
+
+#[test]
+fn marquee_entities_are_capped() {
+    let payload = WebcastMarqueeAnnouncementMessage {
+        message_entity: (0..MAX_MARQUEE_ENTITIES_PER_EVENT + 2)
+            .map(|_| MessageEntity::default())
+            .collect(),
+        ..Default::default()
+    }
+    .encode_to_vec();
+    let LiveEvent::MarqueeAnnouncement(marquee) =
+        decode_event(method::MARQUEE_ANNOUNCEMENT, &payload)
+    else {
+        panic!("expected marquee announcement");
+    };
+    assert_eq!(marquee.entities.len(), MAX_MARQUEE_ENTITIES_PER_EVENT);
+    assert_eq!(
+        marquee.entity_count,
+        (MAX_MARQUEE_ENTITIES_PER_EVENT + 2) as u64
+    );
+}
+
+#[test]
+fn msg_detect_roundtrip() {
+    let payload = WebcastMsgDetectMessage {
+        d_type: 3,
+        t_condition: Some(TriggerCondition {
+            uplink_detect_http: true,
+            uplink_detect_websocket: false,
+            detect_p2p_msg: true,
+            detect_room_msg: false,
+            http_optimize: true,
+            ..Default::default()
+        }),
+        t_info: Some(TimeInfo {
+            client_start_ms: 100,
+            api_recv_time_ms: 200,
+            api_send_to_goim_ms: 300,
+            ..Default::default()
+        }),
+        trigger_by: 2,
+        from_region: "eu".to_owned(),
+        ..Default::default()
+    }
+    .encode_to_vec();
+
+    let event = decode_event(method::MSG_DETECT, &payload);
+    let LiveEvent::MsgDetect(detect) = &event else {
+        panic!("expected msg detect, got {event:?}");
+    };
+    assert_eq!(detect.d_type, 3, "raw code preserved");
+    assert_eq!(detect.trigger_by, 2, "raw code preserved");
+    assert_eq!(detect.from_region, "eu");
+    assert!(detect.has_trigger_condition);
+    assert!(detect.uplink_detect_http);
+    assert!(!detect.uplink_detect_websocket);
+    assert!(detect.detect_p2p_msg);
+    assert!(!detect.detect_room_msg);
+    assert!(detect.http_optimize);
+    assert!(detect.has_time_info);
+    assert_eq!(detect.client_start_ms, 100);
+    assert_eq!(detect.api_recv_time_ms, 200);
+    assert_eq!(detect.api_send_to_goim_ms, 300);
+    assert!(event.user().is_none());
+
+    let bare = WebcastMsgDetectMessage::default().encode_to_vec();
+    let LiveEvent::MsgDetect(bare) = decode_event(method::MSG_DETECT, &bare) else {
+        panic!("expected msg detect");
+    };
+    assert_eq!(bare, ttl_live_events::MsgDetectEvent::default());
+}
+
+#[test]
+fn remaining_methods_serialise_with_stable_type_names() {
+    // Bare payloads normalise to typed defaults (never Unknown/Wire), each
+    // under its own stable snake_case `type` tag.
+    for (method_name, type_name) in [
+        (method::LINK_STATE, "link_state"),
+        (method::ACCESS_CONTROL, "access_control"),
+        (method::BOOST_CARD, "boost_card"),
+        (method::BOTTOM, "bottom"),
+        (method::CAPSULE, "capsule"),
+        (method::CAPTION, "caption"),
+        (method::GAME_RANK_NOTIFY, "game_rank_notify"),
+        (method::GIFT_BROADCAST, "gift_broadcast"),
+        (method::GIFT_PROMPT, "gift_prompt"),
+        (method::GUIDE, "guide"),
+        (method::HOURLY_RANK_REWARD, "hourly_rank_reward"),
+        (method::LIVE_GAME_INTRO, "live_game_intro"),
+        (method::MARQUEE_ANNOUNCEMENT, "marquee_announcement"),
+        (method::MSG_DETECT, "msg_detect"),
+    ] {
+        let event = decode_event(method_name, &[]);
+        assert_eq!(event.method(), method_name);
+        assert!(!event.is_unknown(), "{method_name}: {event:?}");
+        assert!(!event.is_wire(), "{method_name}: {event:?}");
+        let json = serde_json::to_string(&event).unwrap();
+        assert!(
+            json.contains(&format!("\"type\":\"{type_name}\"")),
+            "{method_name}: {json}"
+        );
+        // Roundtrip through serde preserves the event.
+        let roundtrip: LiveEvent = serde_json::from_str(&json).unwrap();
+        assert_eq!(roundtrip, event);
     }
 }

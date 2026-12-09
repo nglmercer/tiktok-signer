@@ -45,30 +45,38 @@ pub use wire::{
 pub use control::{ControlClassification, ControlConfidence, ControlEvidence, ControlKind};
 pub use dynamic::{decode_webcast_message, SchemaField, SchemaMessage, SchemaObject, SchemaValue};
 pub use event::{
-    AccessRecallEvent, BannerEvent, BarrageEvent, BarrageEventParam, BattleAnchorSummary,
-    BattleArmyEntry, BattleArmyUser, BattleComboSummary, BattleInviteePermissionSummary,
-    BattleResultSummary, BattleSettingSummary, BattleSupportedAction, BattleTeamArmySummary,
-    BattleTeamMemberSummary, BattleTeamResultSummary, BattleTeamUserSummary, ChatEvent,
-    ControlEvent, DecodedEvent, EmoteChatEvent, EnvelopeEvent, EventBatch, EventEnvelope,
-    EventSupport, GiftDynamicRestrictionEvent, GiftEvent, GiftPanelGalleryProgressEntry,
-    GiftPanelGoalProgressEntry, GiftPanelRoomBasedGiftEntry, GiftPanelUpdateEvent,
+    AccessControlEvent, AccessRecallEvent, BannerEvent, BarrageEvent, BarrageEventParam,
+    BattleAnchorSummary, BattleArmyEntry, BattleArmyUser, BattleComboSummary,
+    BattleInviteePermissionSummary, BattleResultSummary, BattleSettingSummary,
+    BattleSupportedAction, BattleTeamArmySummary, BattleTeamMemberSummary, BattleTeamResultSummary,
+    BattleTeamUserSummary, BoostCardEvent, BoostCardSummary, BottomEvent, CapsuleEvent,
+    CaptionContentSummary, CaptionEvent, ChatEvent, ControlEvent, DecodedEvent, EmoteChatEvent,
+    EnvelopeEvent, EventBatch, EventEnvelope, EventSupport, GameRankNotifyEvent,
+    GiftBroadcastEvent, GiftDynamicRestrictionEvent, GiftEvent, GiftPanelGalleryProgressEntry,
+    GiftPanelGoalProgressEntry, GiftPanelRoomBasedGiftEntry, GiftPanelUpdateEvent, GiftPromptEvent,
     GiftReceiverRestriction, GiftSceneRestriction, GoalPinInfo, GoalSubGoal, GoalUpdateEvent,
-    ImDeleteEvent, JsonMode, LikeEvent, LinkLayerContentSummary, LinkLayerEvent,
-    LinkMessageContentSummary, LinkMessageEvent, LinkMicArmiesEvent, LinkMicBattleEvent,
-    LinkMicBattleItemCardEvent, LinkMicBattlePunishFinishEvent, LinkMicBattleTaskEvent,
-    LinkMicEvent, LinkMicFanTicketEvent, LinkMicFanTicketUser, LinkMicLayoutSpot,
-    LinkMicLayoutStateEvent, LiveEmote, LiveEvent, LiveIntroBadge, LiveIntroEvent, MemberEvent,
-    PollEvent, PollOption, PollVoter, QuestionEvent, RankTextEvent, RawEvent, RoomEvent,
-    RoomPinEvent, RoomUserEvent, RoomVerifyEvent, SocialEvent, SubscribeEvent, TopViewer,
+    GuideEvent, HourlyRankRewardEvent, HourlyRankWinner, ImDeleteEvent, JsonMode, LikeEvent,
+    LinkLayerContentSummary, LinkLayerEvent, LinkMessageContentSummary, LinkMessageEvent,
+    LinkMicArmiesEvent, LinkMicBattleEvent, LinkMicBattleItemCardEvent,
+    LinkMicBattlePunishFinishEvent, LinkMicBattleTaskEvent, LinkMicEvent, LinkMicFanTicketEvent,
+    LinkMicFanTicketUser, LinkMicLayoutSpot, LinkMicLayoutStateEvent, LinkStateEvent,
+    LinkStateLayoutSummary, LinkStatePosIdentity, LinkStateSpot, LinkStateUserState, LiveEmote,
+    LiveEvent, LiveGameIntroEvent, LiveIntroBadge, LiveIntroEvent, MarqueeAnnouncementEntity,
+    MarqueeAnnouncementEvent, MemberEvent, MsgDetectEvent, PollEvent, PollOption, PollVoter,
+    QuestionEvent, RankTextEvent, RawEvent, RoomEvent, RoomNotifySummary, RoomPinEvent,
+    RoomUserEvent, RoomVerifyEvent, SocialEvent, SubscribeEvent, TopViewer,
     UnauthorizedMemberEvent, ViewerGiftPick, ViewerPicksUpdateEvent,
     MAX_BARRAGE_EVENT_PARAMS_PER_EVENT, MAX_BATTLE_ENTRIES_PER_EVENT, MAX_BATTLE_USERS_PER_EVENT,
-    MAX_EMOTES_PER_EVENT, MAX_EMOTE_ID_LENGTH, MAX_EMOTE_URL_LENGTH,
-    MAX_FAN_TICKET_USERS_PER_EVENT, MAX_GIFT_PANEL_ENTRIES_PER_EVENT,
-    MAX_GIFT_RESTRICTION_GIDS_PER_EVENT, MAX_GIFT_RESTRICTION_RECEIVERS_PER_EVENT,
-    MAX_GOAL_SUB_GOALS_PER_EVENT, MAX_IM_DELETE_IDS_PER_EVENT, MAX_LINKED_USERS_PER_EVENT,
-    MAX_LINK_MIC_LAYOUT_SPOTS_PER_EVENT, MAX_LIVE_INTRO_BADGES_PER_EVENT,
-    MAX_POLL_OPTIONS_PER_EVENT, MAX_POLL_VOTERS_PER_OPTION, MAX_TEXT_PIECES_PER_TEXT,
-    MAX_VIEWER_PICKS_PER_EVENT,
+    MAX_BOOST_CARDS_PER_EVENT, MAX_CAPTION_CONTENTS_PER_EVENT, MAX_EMOTES_PER_EVENT,
+    MAX_EMOTE_ID_LENGTH, MAX_EMOTE_URL_LENGTH, MAX_FAN_TICKET_USERS_PER_EVENT,
+    MAX_GIFT_PANEL_ENTRIES_PER_EVENT, MAX_GIFT_RESTRICTION_GIDS_PER_EVENT,
+    MAX_GIFT_RESTRICTION_RECEIVERS_PER_EVENT, MAX_GOAL_SUB_GOALS_PER_EVENT,
+    MAX_HOURLY_RANK_WINNERS_PER_EVENT, MAX_IM_DELETE_IDS_PER_EVENT, MAX_LINKED_USERS_PER_EVENT,
+    MAX_LINK_MIC_LAYOUT_SPOTS_PER_EVENT, MAX_LINK_STATE_MUTED_CHANNELS_PER_EVENT,
+    MAX_LINK_STATE_SPOTS_PER_EVENT, MAX_LINK_STATE_UI_POSITIONS_PER_EVENT,
+    MAX_LINK_STATE_USER_STATES_PER_EVENT, MAX_LIVE_INTRO_BADGES_PER_EVENT,
+    MAX_MARQUEE_ENTITIES_PER_EVENT, MAX_POLL_OPTIONS_PER_EVENT, MAX_POLL_VOTERS_PER_OPTION,
+    MAX_ROOM_NOTIFY_FLEX_SETTINGS_PER_EVENT, MAX_TEXT_PIECES_PER_TEXT, MAX_VIEWER_PICKS_PER_EVENT,
 };
 pub use social::{SocialClassification, SocialConfidence, SocialEvidence, SocialKind};
 pub use ttl_live_proto::UPSTREAM_COMMIT as SCHEMA_UPSTREAM_COMMIT;
@@ -116,6 +124,20 @@ pub mod method {
     pub const LINK_MIC_BATTLE_PUNISH_FINISH: &str = "WebcastLinkMicBattlePunishFinish";
     // Note the wire method's lowercase `mic`.
     pub const LINKMIC_BATTLE_TASK: &str = "WebcastLinkmicBattleTaskMessage";
+    pub const LINK_STATE: &str = "WebcastLinkStateMessage";
+    pub const ACCESS_CONTROL: &str = "WebcastAccessControlMessage";
+    pub const BOOST_CARD: &str = "WebcastBoostCardMessage";
+    pub const BOTTOM: &str = "WebcastBottomMessage";
+    pub const CAPSULE: &str = "WebcastCapsuleMessage";
+    pub const CAPTION: &str = "WebcastCaptionMessage";
+    pub const GAME_RANK_NOTIFY: &str = "WebcastGameRankNotifyMessage";
+    pub const GIFT_BROADCAST: &str = "WebcastGiftBroadcastMessage";
+    pub const GIFT_PROMPT: &str = "WebcastGiftPromptMessage";
+    pub const GUIDE: &str = "WebcastGuideMessage";
+    pub const HOURLY_RANK_REWARD: &str = "WebcastHourlyRankRewardMessage";
+    pub const LIVE_GAME_INTRO: &str = "WebcastLiveGameIntroMessage";
+    pub const MARQUEE_ANNOUNCEMENT: &str = "WebcastMarqueeAnnouncementMessage";
+    pub const MSG_DETECT: &str = "WebcastMsgDetectMessage";
     // Observed live methods with no descriptor in the pinned schema. They
     // have no semantic normaliser; syntactically valid payloads for them
     // (like any other descriptor-less method) normalise to the bounded
@@ -388,6 +410,20 @@ fn normalize_payload(
             normalize::link_mic_battle_punish_finish(payload).map(Some)
         }
         method::LINKMIC_BATTLE_TASK => normalize::link_mic_battle_task(payload).map(Some),
+        method::LINK_STATE => normalize::link_state(payload).map(Some),
+        method::ACCESS_CONTROL => normalize::access_control(payload).map(Some),
+        method::BOOST_CARD => normalize::boost_card(payload).map(Some),
+        method::BOTTOM => normalize::bottom(payload).map(Some),
+        method::CAPSULE => normalize::capsule(payload).map(Some),
+        method::CAPTION => normalize::caption(payload).map(Some),
+        method::GAME_RANK_NOTIFY => normalize::game_rank_notify(payload).map(Some),
+        method::GIFT_BROADCAST => normalize::gift_broadcast(payload).map(Some),
+        method::GIFT_PROMPT => normalize::gift_prompt(payload).map(Some),
+        method::GUIDE => normalize::guide(payload).map(Some),
+        method::HOURLY_RANK_REWARD => normalize::hourly_rank_reward(payload).map(Some),
+        method::LIVE_GAME_INTRO => normalize::live_game_intro(payload).map(Some),
+        method::MARQUEE_ANNOUNCEMENT => normalize::marquee_announcement(payload).map(Some),
+        method::MSG_DETECT => normalize::msg_detect(payload).map(Some),
         // No explicit semantic normaliser matched above. Only a method with
         // no descriptor in the pinned schema gets the structural wire
         // representation; a schema-backed method without a normaliser stays

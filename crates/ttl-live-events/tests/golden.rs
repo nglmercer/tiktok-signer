@@ -290,14 +290,14 @@ fn real_capture_decodes_and_keeps_unknowns() {
 #[test]
 fn unmodelled_method_falls_back_to_unknown() {
     let payload = read_fixture("live-intro.pb");
-    let event = decode_one("WebcastLinkStateMessage", &payload);
+    let event = decode_one("WebcastNoticeMessage", &payload);
 
     match event {
         LiveEvent::Unknown {
             method,
             payload: kept,
         } => {
-            assert_eq!(method, "WebcastLinkStateMessage");
+            assert_eq!(method, "WebcastNoticeMessage");
             assert_eq!(kept, payload);
         }
         other => panic!("expected Unknown, got {other:?}"),

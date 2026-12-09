@@ -87,16 +87,16 @@ fn oversized_event_retains_bounded_prefix_and_truncation() {
 }
 #[test]
 fn captured_schema_only_events_are_available_in_full_json() {
-    // `WebcastLinkStateMessage` is schema-backed but still unmodelled, so
+    // `WebcastNoticeMessage` is schema-backed but still unmodelled, so
     // its events are schema-only: the Full JSON still carries their data.
     use prost::Message;
-    let p = ttl_live_proto::webcast::im::WebcastLinkStateMessage {
-        channel_id: 42,
-        version: 3,
+    let p = ttl_live_proto::messages::WebcastNoticeMessage {
+        content: "notice content".to_owned(),
+        notice_type: 3,
         ..Default::default()
     }
     .encode_to_vec();
-    let e = decode_event_envelope("WebcastLinkStateMessage", 1, false, &p);
+    let e = decode_event_envelope("WebcastNoticeMessage", 1, false, &p);
     assert_eq!(e.support(), EventSupport::Schema);
     assert!(!e.schema.fields.is_empty());
     assert!(!e.to_json(JsonMode::Full).unwrap().contains("\"data\":{}"));
