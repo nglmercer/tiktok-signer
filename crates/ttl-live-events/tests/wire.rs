@@ -331,17 +331,17 @@ fn explicit_normalizers_still_produce_their_typed_events() {
 
 #[test]
 fn schema_backed_unmodelled_methods_stay_unknown_by_design() {
-    // `WebcastNoticeMessage` has a pinned descriptor but no semantic
+    // `WebcastSystemMessage` has a pinned descriptor but no semantic
     // normaliser yet. The wire representation is for descriptor-less
     // methods only, so this must remain Unknown (with its schema view)
     // rather than a structural guess.
-    assert!(ttl_live_proto::schema_for_method("WebcastNoticeMessage").is_some());
+    assert!(ttl_live_proto::schema_for_method("WebcastSystemMessage").is_some());
     let payload = Writer::new().u64_field(1, 42).clone().finish();
-    let envelope = decode_event_envelope("WebcastNoticeMessage", 1, false, &payload);
+    let envelope = decode_event_envelope("WebcastSystemMessage", 1, false, &payload);
     assert_eq!(
         envelope.event,
         LiveEvent::Unknown {
-            method: "WebcastNoticeMessage".to_owned(),
+            method: "WebcastSystemMessage".to_owned(),
             payload: payload.clone(),
         }
     );

@@ -9,9 +9,12 @@
 //! task; and for the remaining schema-backed group: link state, access
 //! control, boost card, bottom, capsule, caption, game-rank notify, gift
 //! broadcast, gift prompt, guide, hourly-rank reward, live-game intro,
-//! marquee announcement and msg-detect. Each test encodes a synthetic
-//! prost message and asserts the normalised output, following the emote
-//! tests' style.
+//! marquee announcement and msg-detect; and for the final schema-backed
+//! group: notice, partnership drops update, partnership game offline,
+//! partnership punish, perception, rank update, room notify, speaker,
+//! sub-pin event, toast and OEC live shopping. Each test encodes a
+//! synthetic prost message and asserts the normalised output, following
+//! the emote tests' style.
 
 use std::collections::HashMap;
 
@@ -26,33 +29,52 @@ use ttl_live_events::{
     MAX_LINK_MIC_LAYOUT_SPOTS_PER_EVENT, MAX_LINK_STATE_MUTED_CHANNELS_PER_EVENT,
     MAX_LINK_STATE_SPOTS_PER_EVENT, MAX_LINK_STATE_UI_POSITIONS_PER_EVENT,
     MAX_LINK_STATE_USER_STATES_PER_EVENT, MAX_LIVE_INTRO_BADGES_PER_EVENT,
-    MAX_MARQUEE_ENTITIES_PER_EVENT, MAX_POLL_OPTIONS_PER_EVENT, MAX_POLL_VOTERS_PER_OPTION,
+    MAX_MARQUEE_ENTITIES_PER_EVENT, MAX_OEC_ATMOSPHERE_TAGS_PER_EVENT,
+    MAX_OEC_BILLBOARD_IDS_PER_EVENT, MAX_OEC_DISPERSION_INFOS_PER_EVENT,
+    MAX_OEC_FLASH_SALE_INFOS_PER_EVENT, MAX_OEC_HOT_TAGS_PER_EVENT,
+    MAX_OEC_PROMOTION_PRODUCT_IDS_PER_EVENT, MAX_OEC_REFRESH_LIVE_BAG_TYPES_PER_EVENT,
+    MAX_OEC_V2_ACTIONS_PER_EVENT, MAX_PARTNERSHIP_OFFLINE_GAMES_PER_EVENT,
+    MAX_PERCEPTION_FEEDBACK_OPTIONS_PER_EVENT, MAX_POLL_OPTIONS_PER_EVENT,
+    MAX_POLL_VOTERS_PER_OPTION, MAX_RANK_TABS_PER_EVENT, MAX_RANK_TAB_GROUPS_PER_EVENT,
+    MAX_RANK_TYPE_IDS_PER_EVENT, MAX_RANK_UNION_ANIMATIONS_PER_EVENT, MAX_RANK_UPDATES_PER_EVENT,
     MAX_ROOM_NOTIFY_FLEX_SETTINGS_PER_EVENT, MAX_VIEWER_PICKS_PER_EVENT,
 };
 use ttl_live_proto::messages::common::{Text, TextPiece};
 use ttl_live_proto::messages::redenvelope::{MessageRedEnvelopInfo, WebcastEnvelopeMessage};
 use ttl_live_proto::messages::{
-    AccessControlCaptcha, AnchorPair, AwardCardNotice, BarrageEvent as BarrageEventProto,
-    BattleInviteeGiftPermission, BoostCard, CapsuleBizParams, CaptionContent,
-    FanTicketRoomNoticeContent, GalleryData, GiftInfo, GoalData, GuideMessageFrequencyRule,
-    HourlyRankRewardInfo, LinkerCreateContent, LinkmicUserToastContent, MessageEntity,
-    PollBasicInfo, PollEndContent, PollOptionInfo, PollStartContent, PollUpdateVotesContent,
-    Progress, PunishEventInfo, Question, RightLabel, RoomBasedGiftData, RoomBasedGifts,
+    AccessControlCaptcha, AddToCartButton, AffiliatedInfo, AnchorPair, AtmosphereTagInfo,
+    AwardCardNotice, BarrageEvent as BarrageEventProto, BattleInviteeGiftPermission,
+    BillboardDisplayResult, BillboardInfo, BoostCard, CampaignBannerDisplay,
+    CampaignBannerDisplayResult, CapsuleBizParams, CaptionContent, DelayParam, DispersionInfo,
+    FanTicketRoomNoticeContent, FlashSaleAtmosphere, FlashSaleAtmosphereInfo, FlashSaleStock,
+    GalleryData, GiftInfo, GoalData, GuideMessageFrequencyRule, HourlyRankRewardInfo, Img,
+    LinkerCreateContent, LinkmicUserToastContent, LivePermissionInfo, MessageEntity,
+    OfflineGameInfo, PerceptionDialogInfo, PollBasicInfo, PollEndContent, PollOptionInfo,
+    PollStartContent, PollUpdateVotesContent, ProductAtmosphereTag, ProductSnapShot, Progress,
+    PromotionInfo, PunishEventInfo, Question, RankAnimationInfo, RankListTabInfo, RankUpdate,
+    RefreshLiveBagInfo, RightLabel, RoomBasedGiftData, RoomBasedGifts,
     RoomNotifyMessageEventTracking, RoomNotifyMessageExtra, SpecialEffectNotice, TeamUsersInfo,
-    TemplateContent, TimeInfo, TitleData, TriggerCondition, UseCriticalStrikeCard,
-    UseExtraTimeCard, UseVaultGloveCard, UserCountdownInfo, UserFanTicket, UserPlayInfo,
-    WebcastAccessControlMessage, WebcastBarrageMessage, WebcastBoostCardMessage,
-    WebcastBottomMessage, WebcastCapsuleMessage, WebcastCaptionMessage, WebcastChatMessage,
-    WebcastControlMessage, WebcastGameRankNotifyMessage, WebcastGiftBroadcastMessage,
-    WebcastGiftDynamicRestrictionMessage, WebcastGiftPanelUpdateMessage, WebcastGiftPromptMessage,
-    WebcastGuideMessage, WebcastHourlyRankRewardMessage, WebcastImDeleteMessage,
-    WebcastInRoomBannerMessage, WebcastLinkMessage, WebcastLinkMicArmies, WebcastLinkMicBattle,
-    WebcastLinkMicBattleItemCard, WebcastLinkMicBattlePunishFinish, WebcastLinkMicFanTicketMethod,
-    WebcastLinkMicMethod, WebcastLinkmicBattleTaskMessage, WebcastLiveGameIntroMessage,
-    WebcastLiveIntroMessage, WebcastMarqueeAnnouncementMessage, WebcastMsgDetectMessage,
-    WebcastPollMessage, WebcastQuestionNewMessage, WebcastRankTextMessage, WebcastRoomMessage,
-    WebcastRoomNotifyMessage, WebcastRoomPinMessage, WebcastRoomVerifyMessage,
-    WebcastSubNotifyMessage, WebcastUnauthorizedMemberMessage, WebcastViewerPicksUpdateMessage,
+    TemplateContent, TimeInfo, TitleData, TriggerCondition, UnionAnimationInfo,
+    UseCriticalStrikeCard, UseExtraTimeCard, UseVaultGloveCard, UserCountdownInfo, UserFanTicket,
+    UserPlayInfo, ValidRanks, Voucher, WebcastAccessControlMessage, WebcastBarrageMessage,
+    WebcastBoostCardMessage, WebcastBottomMessage, WebcastCapsuleMessage, WebcastCaptionMessage,
+    WebcastChatMessage, WebcastControlMessage, WebcastGameRankNotifyMessage,
+    WebcastGiftBroadcastMessage, WebcastGiftDynamicRestrictionMessage,
+    WebcastGiftPanelUpdateMessage, WebcastGiftPromptMessage, WebcastGuideMessage,
+    WebcastHourlyRankRewardMessage, WebcastImDeleteMessage, WebcastInRoomBannerMessage,
+    WebcastLinkMessage, WebcastLinkMicArmies, WebcastLinkMicBattle, WebcastLinkMicBattleItemCard,
+    WebcastLinkMicBattlePunishFinish, WebcastLinkMicFanTicketMethod, WebcastLinkMicMethod,
+    WebcastLinkmicBattleTaskMessage, WebcastLiveGameIntroMessage, WebcastLiveIntroMessage,
+    WebcastMarqueeAnnouncementMessage, WebcastMsgDetectMessage, WebcastNoticeMessage,
+    WebcastPartnershipDropsUpdateMessage, WebcastPartnershipGameOfflineMessage,
+    WebcastPartnershipPunishMessage, WebcastPerceptionMessage, WebcastPollMessage,
+    WebcastQuestionNewMessage, WebcastRankTextMessage, WebcastRankUpdateMessage,
+    WebcastRoomMessage, WebcastRoomNotifyMessage, WebcastRoomPinMessage, WebcastRoomVerifyMessage,
+    WebcastSpeakerMessage, WebcastSubNotifyMessage, WebcastSubPinEventMessage, WebcastToastMessage,
+    WebcastUnauthorizedMemberMessage, WebcastViewerPicksUpdateMessage,
+};
+use ttl_live_proto::webcast::chatroom::api::{
+    SubGoalPinCard, SubPinCard, SubPinCardExtra, SubPinCardText, Text as SubPinText,
 };
 use ttl_live_proto::webcast::im::{
     BizLayoutState, BizSpotExtra, BizSpotInfo, CoHostBizLayoutExtra, JustDanceLayoutExtra,
@@ -63,11 +85,17 @@ use ttl_live_proto::webcast::linkmic::common::{
     AvatarState, BackGroundImageState, CohostTypeLayoutExtra, CohostTypeSpotExtra, LayoutState,
     LinkUserState, MultiGuestLayoutExtra, MultiGuestSpotExtra, PosIdentity, SpotInfo,
 };
-use ttl_live_proto::webcast::message::proto::RankUserEnigmaInfo;
+use ttl_live_proto::webcast::message::proto::{
+    PerceptionFeedbackOption, PerceptionSheetInfo, RankUserEnigmaInfo,
+};
 use ttl_live_proto::webcast::model::base::user::{
     BadgeStruct, ImageBadge, PrivilegeLogExtra, StringBadge, TextBadge, User,
 };
 use ttl_live_proto::webcast::model::base::ImageModel;
+use ttl_live_proto::webcast::model::data::oec_msg::{
+    AtomAction, CommerceInfo, EcomLiveElementActions, MsgMeta, OecLiveShoppingMessageV2,
+    PopCardInfo,
+};
 use ttl_live_proto::webcast::model::game::WebcastAccessRecallMessage;
 use ttl_live_proto::webcast::model::gift::model::{
     DynamicRestriction, ReceiverRestriction, SceneRestriction,
@@ -88,6 +116,9 @@ use ttl_live_proto::webcast::model::message::battle::{
     BattleTaskUpdate, BattleUserArmies, BattleUserArmy, BattleUserInfoWrapper,
     SupportedActionsWrapper, UserArmiesWrapper,
 };
+use ttl_live_proto::webcast::model::message::ext::{
+    HotTag, PopProduct, TraceInfo, WebcastOecLiveShoppingMessage,
+};
 use ttl_live_proto::webcast::model::message::linkcore::{
     AllListUser, CreateChannelContent, InviteContent, LeaveContent, LinkLayerListUser,
     LinkPosition, MicPositionData, PermitApplyContent, Player, RtcEngineConfig, RtcExtraInfo,
@@ -97,6 +128,7 @@ use ttl_live_proto::webcast::model::message::linker::invite_message::LinkerInvit
 use ttl_live_proto::webcast::model::message::linker::reply_message::{
     LinkerReplyContent, LinkmicInfo,
 };
+use ttl_live_proto::webcast::model::rank::{ClassInfo, RankTabInfo};
 use ttl_live_proto::webcast::model::viewer_picks::{
     GiftPick, GiftPickWithScore, ViewerPicksHeaderImage, ViewerPicksInfo,
 };
@@ -3282,6 +3314,17 @@ fn malformed_payloads_degrade_to_unknown_for_every_new_method() {
         ttl_live_events::method::LIVE_GAME_INTRO,
         ttl_live_events::method::MARQUEE_ANNOUNCEMENT,
         ttl_live_events::method::MSG_DETECT,
+        ttl_live_events::method::NOTICE,
+        ttl_live_events::method::PARTNERSHIP_DROPS_UPDATE,
+        ttl_live_events::method::PARTNERSHIP_GAME_OFFLINE,
+        ttl_live_events::method::PARTNERSHIP_PUNISH,
+        ttl_live_events::method::PERCEPTION,
+        ttl_live_events::method::RANK_UPDATE,
+        ttl_live_events::method::ROOM_NOTIFY,
+        ttl_live_events::method::SPEAKER,
+        ttl_live_events::method::SUB_PIN_EVENT,
+        ttl_live_events::method::TOAST,
+        ttl_live_events::method::OEC_LIVE_SHOPPING,
     ] {
         let event = decode_event(method, &garbage);
         assert!(event.is_unknown(), "{method}: {event:?}");
@@ -4214,6 +4257,17 @@ fn remaining_methods_serialise_with_stable_type_names() {
         (method::LIVE_GAME_INTRO, "live_game_intro"),
         (method::MARQUEE_ANNOUNCEMENT, "marquee_announcement"),
         (method::MSG_DETECT, "msg_detect"),
+        (method::NOTICE, "notice"),
+        (method::PARTNERSHIP_DROPS_UPDATE, "partnership_drops_update"),
+        (method::PARTNERSHIP_GAME_OFFLINE, "partnership_game_offline"),
+        (method::PARTNERSHIP_PUNISH, "partnership_punish"),
+        (method::PERCEPTION, "perception"),
+        (method::RANK_UPDATE, "rank_update"),
+        (method::ROOM_NOTIFY, "room_notify"),
+        (method::SPEAKER, "speaker"),
+        (method::SUB_PIN_EVENT, "sub_pin_event"),
+        (method::TOAST, "toast"),
+        (method::OEC_LIVE_SHOPPING, "oec_live_shopping"),
     ] {
         let event = decode_event(method_name, &[]);
         assert_eq!(event.method(), method_name);
@@ -4228,4 +4282,1302 @@ fn remaining_methods_serialise_with_stable_type_names() {
         let roundtrip: LiveEvent = serde_json::from_str(&json).unwrap();
         assert_eq!(roundtrip, event);
     }
+}
+
+#[test]
+fn notice_roundtrip() {
+    let payload = WebcastNoticeMessage {
+        content: "notice content".to_owned(),
+        notice_type: 3,
+        style: "warning".to_owned(),
+        title: Some(text("Notice title")),
+        violation_reason: Some(text("Violation reason")),
+        display_text: Some(Text {
+            pieces: vec![TextPiece {
+                string_value: "display ".to_owned(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        }),
+        tips_title: Some(text("Tips title")),
+        tips_url: "https://example.com/tips".to_owned(),
+        notice_title: Some(text("Notice head")),
+        notice_content: Some(text("Notice body")),
+        scene: "notice_scene".to_owned(),
+        ..Default::default()
+    }
+    .encode_to_vec();
+
+    let event = decode_event(method::NOTICE, &payload);
+    let LiveEvent::Notice(notice) = &event else {
+        panic!("expected notice, got {event:?}");
+    };
+    assert_eq!(notice.content, "notice content");
+    assert_eq!(notice.notice_type, 3, "raw code preserved");
+    assert_eq!(notice.style, "warning");
+    assert_eq!(notice.scene, "notice_scene");
+    assert_eq!(notice.title, "Notice title");
+    assert_eq!(notice.violation_reason, "Violation reason");
+    assert_eq!(notice.display_text, "display ");
+    assert_eq!(notice.tips_title, "Tips title");
+    assert_eq!(notice.tips_url, "https://example.com/tips");
+    assert_eq!(notice.notice_title, "Notice head");
+    assert_eq!(notice.notice_content, "Notice body");
+    assert!(event.user().is_none());
+    assert_eq!(event.method(), method::NOTICE);
+
+    let bare = WebcastNoticeMessage::default().encode_to_vec();
+    let LiveEvent::Notice(bare) = decode_event(method::NOTICE, &bare) else {
+        panic!("expected notice");
+    };
+    assert_eq!(bare, ttl_live_events::NoticeEvent::default());
+}
+
+#[test]
+fn partnership_drops_update_roundtrip() {
+    let payload = WebcastPartnershipDropsUpdateMessage {
+        change_mode: 2,
+        drops_id: "drops-1".to_owned(),
+        task_id: "task-1".to_owned(),
+        event_id: "event-1".to_owned(),
+        anchor_uid: 4242,
+        ..Default::default()
+    }
+    .encode_to_vec();
+
+    let event = decode_event(method::PARTNERSHIP_DROPS_UPDATE, &payload);
+    let LiveEvent::PartnershipDropsUpdate(update) = &event else {
+        panic!("expected partnership drops update, got {event:?}");
+    };
+    assert_eq!(update.change_mode, 2, "raw enum preserved");
+    assert_eq!(update.drops_id, "drops-1");
+    assert_eq!(update.task_id, "task-1");
+    assert_eq!(update.event_id, "event-1");
+    assert_eq!(update.anchor_uid, 4242);
+    assert!(event.user().is_none());
+
+    let bare = WebcastPartnershipDropsUpdateMessage::default().encode_to_vec();
+    let LiveEvent::PartnershipDropsUpdate(bare) =
+        decode_event(method::PARTNERSHIP_DROPS_UPDATE, &bare)
+    else {
+        panic!("expected partnership drops update");
+    };
+    assert_eq!(
+        bare,
+        ttl_live_events::PartnershipDropsUpdateEvent::default()
+    );
+}
+
+fn offline_game(task_id: &str) -> OfflineGameInfo {
+    OfflineGameInfo {
+        task_id: task_id.to_owned(),
+        toast_text: "game offline".to_owned(),
+        task_list_len: 4,
+        offline_type: 2,
+        toast_title: "Offline".to_owned(),
+        game_id: "game-7".to_owned(),
+        task_type: 3,
+        ..Default::default()
+    }
+}
+
+#[test]
+fn partnership_game_offline_roundtrip() {
+    let payload = WebcastPartnershipGameOfflineMessage {
+        offline_game_list: vec![offline_game("task-1"), OfflineGameInfo::default()],
+        ..Default::default()
+    }
+    .encode_to_vec();
+
+    let event = decode_event(method::PARTNERSHIP_GAME_OFFLINE, &payload);
+    let LiveEvent::PartnershipGameOffline(offline) = &event else {
+        panic!("expected partnership game offline, got {event:?}");
+    };
+    assert_eq!(offline.game_count, 2);
+    assert_eq!(offline.games.len(), 2);
+    let first = &offline.games[0];
+    assert_eq!(first.task_id, "task-1");
+    assert_eq!(first.toast_title, "Offline");
+    assert_eq!(first.toast_text, "game offline");
+    assert_eq!(first.task_list_len, 4);
+    assert_eq!(first.offline_type, 2, "raw enum preserved");
+    assert_eq!(first.game_id, "game-7");
+    assert_eq!(first.task_type, 3, "raw enum preserved");
+    assert_eq!(
+        offline.games[1],
+        ttl_live_events::PartnershipOfflineGameSummary::default()
+    );
+    assert!(event.user().is_none());
+
+    let bare = WebcastPartnershipGameOfflineMessage::default().encode_to_vec();
+    let LiveEvent::PartnershipGameOffline(bare) =
+        decode_event(method::PARTNERSHIP_GAME_OFFLINE, &bare)
+    else {
+        panic!("expected partnership game offline");
+    };
+    assert_eq!(
+        bare,
+        ttl_live_events::PartnershipGameOfflineEvent::default()
+    );
+}
+
+#[test]
+fn partnership_offline_games_are_capped() {
+    let payload = WebcastPartnershipGameOfflineMessage {
+        offline_game_list: (0..MAX_PARTNERSHIP_OFFLINE_GAMES_PER_EVENT + 2)
+            .map(|index| offline_game(&format!("task-{index}")))
+            .collect(),
+        ..Default::default()
+    }
+    .encode_to_vec();
+    let LiveEvent::PartnershipGameOffline(offline) =
+        decode_event(method::PARTNERSHIP_GAME_OFFLINE, &payload)
+    else {
+        panic!("expected partnership game offline");
+    };
+    assert_eq!(offline.games.len(), MAX_PARTNERSHIP_OFFLINE_GAMES_PER_EVENT);
+    assert_eq!(
+        offline.game_count,
+        (MAX_PARTNERSHIP_OFFLINE_GAMES_PER_EVENT + 2) as u64
+    );
+}
+
+fn punish_info_proto() -> PunishEventInfo {
+    PunishEventInfo {
+        punish_type: "mute".to_owned(),
+        punish_reason: "spam content".to_owned(),
+        punish_id: "must-not-be-carried-punish-id".to_owned(),
+        violation_uid: -77,
+        punish_type_id: 5,
+        duration: 3600,
+        punish_perception_code: "must-not-be-carried-perception-code".to_owned(),
+        end_time: 1_700_000_100,
+        violation_uid_str: "77".to_owned(),
+        show_reason: "shown reason".to_owned(),
+        ..Default::default()
+    }
+}
+
+fn assert_punish_summary(summary: &ttl_live_events::PunishSummary) {
+    assert_eq!(summary.punish_type, "mute");
+    assert_eq!(summary.punish_reason, "spam content");
+    assert_eq!(summary.show_reason, "shown reason");
+    assert_eq!(summary.violation_uid, -77, "raw signed id preserved");
+    assert_eq!(summary.violation_uid_str, "77");
+    assert_eq!(summary.punish_type_id, 5, "raw enum preserved");
+    assert_eq!(summary.duration, 3600);
+    assert_eq!(summary.end_time, 1_700_000_100);
+}
+
+#[test]
+fn partnership_punish_roundtrip() {
+    let payload = WebcastPartnershipPunishMessage {
+        punish_info: Some(punish_info_proto()),
+        ..Default::default()
+    }
+    .encode_to_vec();
+
+    let event = decode_event(method::PARTNERSHIP_PUNISH, &payload);
+    let LiveEvent::PartnershipPunish(punish) = &event else {
+        panic!("expected partnership punish, got {event:?}");
+    };
+    let summary = punish.punish_info.as_ref().expect("punish summary");
+    assert_punish_summary(summary);
+    assert!(event.user().is_none());
+    // Internal punish identifiers never reach the stable struct.
+    let json = serde_json::to_string(&event).unwrap();
+    assert!(!json.contains("must-not-be-carried"), "{json}");
+
+    let bare = WebcastPartnershipPunishMessage::default().encode_to_vec();
+    let LiveEvent::PartnershipPunish(bare) = decode_event(method::PARTNERSHIP_PUNISH, &bare) else {
+        panic!("expected partnership punish");
+    };
+    assert_eq!(bare, ttl_live_events::PartnershipPunishEvent::default());
+    assert!(bare.punish_info.is_none());
+}
+
+#[test]
+fn perception_roundtrip() {
+    let payload = WebcastPerceptionMessage {
+        dialog: Some(PerceptionDialogInfo {
+            icon_type: 2,
+            title: Some(text("Dialog title")),
+            sub_title: Some(text("Dialog sub")),
+            advice_action_text: Some(text("Advice")),
+            default_action_text: Some(text("Default action")),
+            violation_detail_url: "https://example.com/violation".to_owned(),
+            scene: 7,
+            target_user_id: 881,
+            target_room_id: 882,
+            count_down_time: 30,
+            show_feedback: true,
+            feedback_options: vec![
+                PerceptionFeedbackOption {
+                    id: 1,
+                    content_key: "appeal".to_owned(),
+                    ..Default::default()
+                },
+                PerceptionFeedbackOption {
+                    id: -2,
+                    content_key: "dismiss".to_owned(),
+                    ..Default::default()
+                },
+            ],
+            policy_tip: 9,
+            appeal_popup: 3,
+            close_action_text: Some(text("Close")),
+            ..Default::default()
+        }),
+        punish_info: Some(punish_info_proto()),
+        end_time: 999,
+        show_violation_warning: true,
+        toast: Some(Text {
+            pieces: vec![TextPiece {
+                string_value: "toast text".to_owned(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        }),
+        float_style: 4,
+        float_text: Some(text("float text")),
+        sheet: Some(PerceptionSheetInfo {
+            title: Some(text("sheet-secret-must-not-be-carried")),
+            scene: 5,
+            ..Default::default()
+        }),
+        float_icon_type: 6,
+        ..Default::default()
+    }
+    .encode_to_vec();
+
+    let event = decode_event(method::PERCEPTION, &payload);
+    let LiveEvent::Perception(perception) = &event else {
+        panic!("expected perception, got {event:?}");
+    };
+    let dialog = perception.dialog.as_ref().expect("dialog summary");
+    assert_eq!(dialog.icon_type, 2, "raw enum preserved");
+    assert_eq!(dialog.title, "Dialog title");
+    assert_eq!(dialog.sub_title, "Dialog sub");
+    assert_eq!(dialog.advice_action_text, "Advice");
+    assert_eq!(dialog.default_action_text, "Default action");
+    assert_eq!(dialog.close_action_text, "Close");
+    assert_eq!(dialog.violation_detail_url, "https://example.com/violation");
+    assert_eq!(dialog.scene, 7);
+    assert_eq!(dialog.target_user_id, 881);
+    assert_eq!(dialog.target_room_id, 882);
+    assert_eq!(dialog.count_down_time, 30);
+    assert!(dialog.show_feedback);
+    assert_eq!(dialog.policy_tip, 9);
+    assert_eq!(dialog.appeal_popup, 3);
+    assert_eq!(dialog.feedback_option_count, 2);
+    assert_eq!(dialog.feedback_options.len(), 2);
+    assert_eq!(dialog.feedback_options[0].id, 1);
+    assert_eq!(dialog.feedback_options[0].content_key, "appeal");
+    assert_eq!(dialog.feedback_options[1].id, -2);
+    assert_punish_summary(perception.punish_info.as_ref().expect("punish summary"));
+    assert_eq!(perception.end_time, 999);
+    assert!(perception.show_violation_warning);
+    assert_eq!(perception.toast, "toast text");
+    assert_eq!(perception.float_style, 4);
+    assert_eq!(perception.float_text, "float text");
+    assert_eq!(perception.float_icon_type, 6, "raw enum preserved");
+    assert!(perception.has_sheet);
+    assert!(event.user().is_none());
+    // Sheet detail and internal punish identifiers stay in the raw envelope.
+    let json = serde_json::to_string(&event).unwrap();
+    assert!(!json.contains("sheet-secret"), "{json}");
+    assert!(!json.contains("must-not-be-carried"), "{json}");
+
+    let bare = WebcastPerceptionMessage::default().encode_to_vec();
+    let LiveEvent::Perception(bare) = decode_event(method::PERCEPTION, &bare) else {
+        panic!("expected perception");
+    };
+    assert_eq!(bare, ttl_live_events::PerceptionEvent::default());
+}
+
+#[test]
+fn perception_feedback_options_are_capped() {
+    let payload = WebcastPerceptionMessage {
+        dialog: Some(PerceptionDialogInfo {
+            feedback_options: (0..MAX_PERCEPTION_FEEDBACK_OPTIONS_PER_EVENT as i64 + 3)
+                .map(|id| PerceptionFeedbackOption {
+                    id,
+                    content_key: "key".to_owned(),
+                    ..Default::default()
+                })
+                .collect(),
+            ..Default::default()
+        }),
+        ..Default::default()
+    }
+    .encode_to_vec();
+    let LiveEvent::Perception(perception) = decode_event(method::PERCEPTION, &payload) else {
+        panic!("expected perception");
+    };
+    let dialog = perception.dialog.as_ref().expect("dialog summary");
+    assert_eq!(
+        dialog.feedback_options.len(),
+        MAX_PERCEPTION_FEEDBACK_OPTIONS_PER_EVENT
+    );
+    assert_eq!(
+        dialog.feedback_option_count,
+        (MAX_PERCEPTION_FEEDBACK_OPTIONS_PER_EVENT + 3) as u64
+    );
+}
+
+fn rank_tab_proto(rank_type: i32) -> RankTabInfo {
+    RankTabInfo {
+        rank_type,
+        title: "Rank tab".to_owned(),
+        title_text: Some(text("Rank tab text")),
+        list_lynx_type: 11,
+        ..Default::default()
+    }
+}
+
+#[test]
+fn rank_update_roundtrip() {
+    let payload = WebcastRankUpdateMessage {
+        updates: vec![RankUpdate {
+            rank_type: 3,
+            own_rank: 2,
+            default_content: Some(text("rank content")),
+            prompt: vec![0xaa, 0xbb],
+            show_entrance_animation: true,
+            countdown: 60,
+            animation_info: Some(RankAnimationInfo {
+                r#type: 1,
+                background_color_string: "#ffffff".to_owned(),
+                content_text: Some(text("animation text")),
+                duration: 5,
+                tile_content: vec![text("tile one"), text("tile two")],
+                ..Default::default()
+            }),
+            belong_type: 2,
+            request_first_show_type: 4,
+            supported_version: 7,
+            owneronrank: true,
+            entranceicon: Some(image("https://cdn.example/rank.webp")),
+            affiliated_info: Some(AffiliatedInfo {
+                text_content: Some(text("affiliated-secret-must-not-be-carried")),
+                ..Default::default()
+            }),
+            class_info: Some(ClassInfo {
+                class_type: 5,
+                star_count: 3,
+                ..Default::default()
+            }),
+            current_score: 1234,
+            list_schema: "sslocal://rank".to_owned(),
+            ..Default::default()
+        }],
+        group_type: 1,
+        op_type: 2,
+        rank_priority: 9,
+        tabs: vec![rank_tab_proto(3)],
+        is_animation_loop_play: true,
+        animation_loop_for_off: false,
+        union_animation: vec![UnionAnimationInfo {
+            union_type: 2,
+            rank_type_array: vec![3, 4],
+            supported_version: 8,
+            ..Default::default()
+        }],
+        tab_info: vec![RankListTabInfo {
+            tabs: vec![rank_tab_proto(3), rank_tab_proto(4)],
+            supported_version: 6,
+            ..Default::default()
+        }],
+        valid_ranks: Some(ValidRanks {
+            is_effect: true,
+            rank_types: vec![3, 5],
+            ..Default::default()
+        }),
+        ..Default::default()
+    }
+    .encode_to_vec();
+
+    let event = decode_event(method::RANK_UPDATE, &payload);
+    let LiveEvent::RankUpdate(rank) = &event else {
+        panic!("expected rank update, got {event:?}");
+    };
+    assert_eq!(rank.group_type, 1, "raw enum preserved");
+    assert_eq!(rank.op_type, 2, "raw enum preserved");
+    assert_eq!(rank.rank_priority, 9);
+    assert!(rank.is_animation_loop_play);
+    assert!(!rank.animation_loop_for_off);
+    assert_eq!(rank.update_count, 1);
+    assert_eq!(rank.updates.len(), 1);
+    let update = &rank.updates[0];
+    assert_eq!(update.rank_type, 3);
+    assert_eq!(update.own_rank, 2);
+    assert_eq!(update.default_content, "rank content");
+    assert!(update.show_entrance_animation);
+    assert_eq!(update.countdown, 60);
+    assert_eq!(update.belong_type, 2);
+    assert_eq!(update.request_first_show_type, 4);
+    assert_eq!(update.supported_version, 7);
+    assert!(update.owner_on_rank);
+    assert_eq!(update.current_score, 1234);
+    assert_eq!(update.list_schema, "sslocal://rank");
+    assert_eq!(
+        update.entrance_icon_url.as_deref(),
+        Some("https://cdn.example/rank.webp")
+    );
+    let animation = update.animation.as_ref().expect("animation summary");
+    assert_eq!(animation.animation_type, 1);
+    assert_eq!(animation.background_color_string, "#ffffff");
+    assert_eq!(animation.content_text, "animation text");
+    assert_eq!(animation.duration, 5);
+    assert_eq!(animation.tile_content_count, 2);
+    assert!(update.has_class_info);
+    assert_eq!(update.class_type, 5);
+    assert_eq!(update.class_star_count, 3);
+    assert!(update.has_affiliated_info);
+    assert!(update.has_prompt);
+    assert_eq!(rank.tab_count, 1);
+    assert_eq!(rank.tabs.len(), 1);
+    assert_eq!(rank.tabs[0].rank_type, 3);
+    assert_eq!(rank.tabs[0].title, "Rank tab");
+    assert_eq!(rank.tabs[0].title_text, "Rank tab text");
+    assert_eq!(rank.tabs[0].list_lynx_type, 11);
+    assert_eq!(rank.union_animation_count, 1);
+    assert_eq!(rank.union_animations.len(), 1);
+    assert_eq!(rank.union_animations[0].union_type, 2);
+    assert_eq!(rank.union_animations[0].supported_version, 8);
+    assert_eq!(rank.union_animations[0].rank_type_count, 2);
+    assert_eq!(rank.union_animations[0].rank_types, [3, 4]);
+    assert_eq!(rank.tab_group_count, 1);
+    assert_eq!(rank.tab_groups.len(), 1);
+    assert_eq!(rank.tab_groups[0].supported_version, 6);
+    assert_eq!(rank.tab_groups[0].tab_count, 2);
+    assert_eq!(rank.tab_groups[0].tabs.len(), 2);
+    assert_eq!(rank.tab_groups[0].tabs[1].rank_type, 4);
+    let valid = rank.valid_ranks.as_ref().expect("valid ranks summary");
+    assert!(valid.is_effect);
+    assert_eq!(valid.rank_type_count, 2);
+    assert_eq!(valid.rank_types, [3, 5]);
+    assert!(event.user().is_none());
+    // Affiliated detail stays in the raw envelope.
+    let json = serde_json::to_string(&event).unwrap();
+    assert!(!json.contains("affiliated-secret"), "{json}");
+
+    let bare = WebcastRankUpdateMessage::default().encode_to_vec();
+    let LiveEvent::RankUpdate(bare) = decode_event(method::RANK_UPDATE, &bare) else {
+        panic!("expected rank update");
+    };
+    assert_eq!(bare, ttl_live_events::RankUpdateEvent::default());
+}
+
+#[test]
+fn rank_update_lists_are_capped() {
+    let payload = WebcastRankUpdateMessage {
+        updates: (0..MAX_RANK_UPDATES_PER_EVENT + 2)
+            .map(|_| RankUpdate::default())
+            .collect(),
+        tabs: (0..MAX_RANK_TABS_PER_EVENT + 2)
+            .map(|_| rank_tab_proto(1))
+            .collect(),
+        union_animation: vec![
+            UnionAnimationInfo {
+                rank_type_array: (0..MAX_RANK_TYPE_IDS_PER_EVENT as i32 + 1).collect(),
+                ..Default::default()
+            },
+            UnionAnimationInfo::default(),
+        ],
+        tab_info: vec![
+            RankListTabInfo {
+                tabs: (0..MAX_RANK_TABS_PER_EVENT + 1)
+                    .map(|_| rank_tab_proto(1))
+                    .collect(),
+                ..Default::default()
+            },
+            RankListTabInfo::default(),
+        ],
+        valid_ranks: Some(ValidRanks {
+            rank_types: (0..MAX_RANK_TYPE_IDS_PER_EVENT as i32 + 1).collect(),
+            ..Default::default()
+        }),
+        ..Default::default()
+    }
+    .encode_to_vec();
+    // Pad the union list past its cap in a second payload below; here the
+    // per-entry id caps and the other list caps are exercised together.
+    let LiveEvent::RankUpdate(rank) = decode_event(method::RANK_UPDATE, &payload) else {
+        panic!("expected rank update");
+    };
+    assert_eq!(rank.updates.len(), MAX_RANK_UPDATES_PER_EVENT);
+    assert_eq!(rank.update_count, (MAX_RANK_UPDATES_PER_EVENT + 2) as u64);
+    assert_eq!(rank.tabs.len(), MAX_RANK_TABS_PER_EVENT);
+    assert_eq!(rank.tab_count, (MAX_RANK_TABS_PER_EVENT + 2) as u64);
+    assert_eq!(rank.union_animations.len(), 2);
+    assert_eq!(
+        rank.union_animations[0].rank_types.len(),
+        MAX_RANK_TYPE_IDS_PER_EVENT
+    );
+    assert_eq!(
+        rank.union_animations[0].rank_type_count,
+        (MAX_RANK_TYPE_IDS_PER_EVENT + 1) as u64
+    );
+    assert_eq!(rank.tab_groups.len(), 2);
+    assert_eq!(rank.tab_groups[0].tabs.len(), MAX_RANK_TABS_PER_EVENT);
+    assert_eq!(
+        rank.tab_groups[0].tab_count,
+        (MAX_RANK_TABS_PER_EVENT + 1) as u64
+    );
+    let valid = rank.valid_ranks.as_ref().expect("valid ranks summary");
+    assert_eq!(valid.rank_types.len(), MAX_RANK_TYPE_IDS_PER_EVENT);
+    assert_eq!(
+        valid.rank_type_count,
+        (MAX_RANK_TYPE_IDS_PER_EVENT + 1) as u64
+    );
+
+    let unions = WebcastRankUpdateMessage {
+        union_animation: (0..MAX_RANK_UNION_ANIMATIONS_PER_EVENT + 2)
+            .map(|_| UnionAnimationInfo::default())
+            .collect(),
+        tab_info: (0..MAX_RANK_TAB_GROUPS_PER_EVENT + 2)
+            .map(|_| RankListTabInfo::default())
+            .collect(),
+        ..Default::default()
+    }
+    .encode_to_vec();
+    let LiveEvent::RankUpdate(rank) = decode_event(method::RANK_UPDATE, &unions) else {
+        panic!("expected rank update");
+    };
+    assert_eq!(
+        rank.union_animations.len(),
+        MAX_RANK_UNION_ANIMATIONS_PER_EVENT
+    );
+    assert_eq!(
+        rank.union_animation_count,
+        (MAX_RANK_UNION_ANIMATIONS_PER_EVENT + 2) as u64
+    );
+    assert_eq!(rank.tab_groups.len(), MAX_RANK_TAB_GROUPS_PER_EVENT);
+    assert_eq!(
+        rank.tab_group_count,
+        (MAX_RANK_TAB_GROUPS_PER_EVENT + 2) as u64
+    );
+}
+
+#[test]
+fn room_notify_roundtrip() {
+    let payload = room_notify().encode_to_vec();
+
+    let event = decode_event(method::ROOM_NOTIFY, &payload);
+    let LiveEvent::RoomNotify(notify) = &event else {
+        panic!("expected room notify, got {event:?}");
+    };
+    assert_eq!(notify.notify_type, 42);
+    assert_eq!(notify.content, "notify content");
+    assert_eq!(notify.schema, "sslocal://notify");
+    assert_eq!(notify.notify_class, 2);
+    assert_eq!(notify.source, "notify_source");
+    assert_eq!(notify.from_user_id, 31);
+    assert_eq!(notify.to_anchor_id, 99);
+    assert_eq!(notify.extra_duration, 3000);
+    assert!(notify.has_extra);
+    assert_eq!(notify.flex_setting, [1, -2, 3]);
+    assert!(notify.has_event_tracking);
+    assert_eq!(notify.event_tracking_anchor_id, 99);
+    assert_eq!(
+        notify.user.as_ref().map(|found| found.unique_id.as_str()),
+        Some("notifyuser")
+    );
+    assert_eq!(
+        event.user().map(|found| found.unique_id.as_str()),
+        Some("notifyuser"),
+        "the direct notify user is the standalone event's primary user"
+    );
+    assert_eq!(event.method(), method::ROOM_NOTIFY);
+    // Privilege/order and event-tracking detail never reaches the
+    // stable struct (the anchor id above is the only tracking scalar).
+    let json = serde_json::to_string(&event).unwrap();
+    assert!(!json.contains("must-not-be-carried"), "{json}");
+    assert!(!json.contains("111"), "{json}");
+    assert!(!json.contains("222"), "{json}");
+    assert!(!json.contains("333"), "{json}");
+
+    let bare = WebcastRoomNotifyMessage::default().encode_to_vec();
+    let LiveEvent::RoomNotify(bare) = decode_event(method::ROOM_NOTIFY, &bare) else {
+        panic!("expected room notify");
+    };
+    assert_eq!(bare, ttl_live_events::RoomNotifyEvent::default());
+    assert!(event.user().is_some());
+}
+
+#[test]
+fn standalone_room_notify_flex_setting_is_capped() {
+    let mut notify = room_notify();
+    notify.flex_setting = (0..MAX_ROOM_NOTIFY_FLEX_SETTINGS_PER_EVENT as i64 + 3).collect();
+    let payload = notify.encode_to_vec();
+    let LiveEvent::RoomNotify(notify) = decode_event(method::ROOM_NOTIFY, &payload) else {
+        panic!("expected room notify");
+    };
+    assert_eq!(
+        notify.flex_setting.len(),
+        MAX_ROOM_NOTIFY_FLEX_SETTINGS_PER_EVENT
+    );
+}
+
+#[test]
+fn speaker_roundtrip() {
+    let payload = WebcastSpeakerMessage {
+        common: Some(CommonMessageData::default()),
+        ..Default::default()
+    }
+    .encode_to_vec();
+
+    let event = decode_event(method::SPEAKER, &payload);
+    assert_eq!(event.method(), method::SPEAKER);
+    let LiveEvent::Speaker(speaker) = &event else {
+        panic!("expected speaker, got {event:?}");
+    };
+    assert_eq!(*speaker, ttl_live_events::SpeakerEvent {});
+    assert!(event.user().is_none());
+
+    let bare = WebcastSpeakerMessage::default().encode_to_vec();
+    let LiveEvent::Speaker(bare) = decode_event(method::SPEAKER, &bare) else {
+        panic!("expected speaker");
+    };
+    assert_eq!(bare, ttl_live_events::SpeakerEvent::default());
+}
+
+#[test]
+fn sub_pin_event_roundtrip() {
+    let payload = WebcastSubPinEventMessage {
+        action_type: 2,
+        operator_user_id: 777,
+        card: Some(SubPinCard {
+            time_to_live: 111,
+            title: Some(SubPinText {
+                r#type: 1,
+                content: "Card title".to_owned(),
+                ..Default::default()
+            }),
+            desc: Some(SubPinText {
+                r#type: 2,
+                content: "Card desc".to_owned(),
+                ..Default::default()
+            }),
+            image: Some(image("https://cdn.example/pin.webp")),
+            r#type: 3,
+            id: 42,
+            template_id: 43,
+            goal_pin_card: Some(SubGoalPinCard {
+                goal_id: 44,
+                time_to_live: 45,
+                desc: Some(SubPinCardText {
+                    r#type: 4,
+                    content: "Goal desc".to_owned(),
+                    ..Default::default()
+                }),
+                target: 100,
+                progress: 25,
+                ..Default::default()
+            }),
+            action_schema: "sslocal://sub_pin".to_owned(),
+            last_pin_timestamp: 999,
+            extra_info: Some(SubPinCardExtra::default()),
+            highlight_text_num: 1,
+            icons: vec![
+                image("https://cdn.example/icon1.webp"),
+                image("https://cdn.example/icon2.webp"),
+            ],
+            pin_source: 5,
+            ..Default::default()
+        }),
+        ..Default::default()
+    }
+    .encode_to_vec();
+
+    let event = decode_event(method::SUB_PIN_EVENT, &payload);
+    let LiveEvent::SubPinEvent(pin) = &event else {
+        panic!("expected sub pin event, got {event:?}");
+    };
+    assert_eq!(pin.action_type, 2, "raw enum preserved");
+    assert_eq!(pin.operator_user_id, 777);
+    let card = pin.card.as_ref().expect("card summary");
+    assert_eq!(card.time_to_live, 111);
+    assert_eq!(card.title, "Card title");
+    assert_eq!(card.title_type, 1);
+    assert_eq!(card.description, "Card desc");
+    assert_eq!(card.description_type, 2);
+    assert_eq!(
+        card.image_url.as_deref(),
+        Some("https://cdn.example/pin.webp")
+    );
+    assert_eq!(card.card_type, 3, "raw enum preserved");
+    assert_eq!(card.card_id, 42);
+    assert_eq!(card.template_id, 43);
+    assert_eq!(card.action_schema, "sslocal://sub_pin");
+    assert_eq!(card.last_pin_timestamp, 999);
+    assert_eq!(card.highlight_text_num, 1);
+    assert_eq!(card.pin_source, 5);
+    assert_eq!(card.icon_count, 2);
+    assert!(card.has_extra_info);
+    let goal = card.goal_pin_card.as_ref().expect("goal pin summary");
+    assert_eq!(goal.goal_id, 44);
+    assert_eq!(goal.time_to_live, 45);
+    assert_eq!(goal.description, "Goal desc");
+    assert_eq!(goal.description_type, 4);
+    assert_eq!(goal.target, 100);
+    assert_eq!(goal.progress, 25);
+    assert!(event.user().is_none(), "operator is a bare id scalar");
+
+    let bare = WebcastSubPinEventMessage::default().encode_to_vec();
+    let LiveEvent::SubPinEvent(bare) = decode_event(method::SUB_PIN_EVENT, &bare) else {
+        panic!("expected sub pin event");
+    };
+    assert_eq!(bare, ttl_live_events::SubPinEvent::default());
+    assert!(bare.card.is_none());
+}
+
+#[test]
+fn toast_roundtrip() {
+    let payload = WebcastToastMessage {
+        display_duration_millisecond: 3000,
+        delay_display_duration_millisecond: 250,
+        scene: "toast_scene".to_owned(),
+        ..Default::default()
+    }
+    .encode_to_vec();
+
+    let event = decode_event(method::TOAST, &payload);
+    let LiveEvent::Toast(toast) = &event else {
+        panic!("expected toast, got {event:?}");
+    };
+    assert_eq!(toast.display_duration_millisecond, 3000);
+    assert_eq!(toast.delay_display_duration_millisecond, 250);
+    assert_eq!(toast.scene, "toast_scene");
+    assert!(event.user().is_none());
+
+    let bare = WebcastToastMessage::default().encode_to_vec();
+    let LiveEvent::Toast(bare) = decode_event(method::TOAST, &bare) else {
+        panic!("expected toast");
+    };
+    assert_eq!(bare, ttl_live_events::ToastEvent::default());
+}
+
+#[test]
+fn oec_live_shopping_roundtrip() {
+    let payload = WebcastOecLiveShoppingMessage {
+        action_type: 2,
+        live_product_number: 7,
+        pop_product: Some(PopProduct {
+            title: "Popped product".to_owned(),
+            price: "$9.99".to_owned(),
+            image_url: "https://cdn.example/pop.webp".to_owned(),
+            open_url: "https://must-not-be-carried-open.example/".to_owned(),
+            product_type: "physical".to_owned(),
+            product_id: 1001,
+            source: "pop_source".to_owned(),
+            source_from: 3,
+            schema: "sslocal://must-not-be-carried-schema".to_owned(),
+            platform: 2,
+            product_status: 1,
+            ..Default::default()
+        }),
+        trace_info: Some(TraceInfo {
+            operate_time: 987_654,
+            arrival_time: 987_655,
+            send_time: 987_656,
+            ..Default::default()
+        }),
+        hot_tags: vec![
+            HotTag {
+                product_id: "1001".to_owned(),
+                hot_count: 55,
+                ..Default::default()
+            },
+            HotTag {
+                product_id: "1002".to_owned(),
+                hot_count: -1,
+                ..Default::default()
+            },
+        ],
+        atmosphere_tag_info: Some(AtmosphereTagInfo {
+            tag_type: 2,
+            atmosphere_tags: vec![ProductAtmosphereTag {
+                product_id: "1001".to_owned(),
+                tag_desc: "hot tag".to_owned(),
+                count: 9,
+                ..Default::default()
+            }],
+            pin_atmosphere_tags: vec![ProductAtmosphereTag {
+                product_id: "1002".to_owned(),
+                tag_desc: "pinned tag".to_owned(),
+                count: 3,
+                ..Default::default()
+            }],
+            ..Default::default()
+        }),
+        live_permission_info: Some(LivePermissionInfo {
+            end_time: 777,
+            reason: "permission reason".to_owned(),
+            ..Default::default()
+        }),
+        product_snap_shot: Some(ProductSnapShot {
+            product_id: "1001".to_owned(),
+            title: "Snapshot title".to_owned(),
+            cover: Some(Img {
+                key: "cover-key".to_owned(),
+                width: 640,
+                height: 480,
+                url: "https://cdn.example/cover.webp".to_owned(),
+                ..Default::default()
+            }),
+            stock_type: 1,
+            timestamp: 12_345,
+            add_to_cart_button: Some(AddToCartButton {
+                status: 2,
+                click_hint_starling: "must-not-be-carried-starling".to_owned(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        }),
+        pin_card_delay_time: 1500,
+        flash_sale_atmosphere_info: vec![FlashSaleAtmosphereInfo {
+            product_id: "1001".to_owned(),
+            activity_id: 555,
+            flash_sale_atmosphere: Some(FlashSaleAtmosphere {
+                status: 1,
+                start_time: 10,
+                end_time: 20,
+                preheat_time: 5,
+                pdp_viewer_count: 77,
+                ..Default::default()
+            }),
+            flash_sale_stock: Some(FlashSaleStock {
+                activity_stock_status: 2,
+                activity_stock: 3,
+                activity_stock_text: "Only 3 left".to_owned(),
+                total_stock: 100,
+                ..Default::default()
+            }),
+            pinned_product: true,
+            live_only_channel: false,
+            creator_limit_type: 4,
+            ..Default::default()
+        }],
+        card_type: 6,
+        billboard_info: Some(BillboardInfo {
+            billboard_type: 1,
+            billboard_ids: vec!["bb-1".to_owned(), "bb-2".to_owned()],
+            source_from: 2,
+            born_time_ms: "12345".to_owned(),
+            billboard_version: 3,
+            da_info: HashMap::from([("secret_key".to_owned(), "secret_value".to_owned())]),
+            ..Default::default()
+        }),
+        billboard_display_result: Some(BillboardDisplayResult {
+            billboard_type: 1,
+            billboard_id: "bb-1".to_owned(),
+            display_result: 2,
+            ..Default::default()
+        }),
+        dispersion_info: vec![DispersionInfo {
+            dispersion_path: 3,
+            delay_param: Some(DelayParam {
+                min_delay_ms: 10,
+                max_delay_ms: 20,
+                ..Default::default()
+            }),
+            ..Default::default()
+        }],
+        promotion_info: Some(PromotionInfo {
+            promotion_id: "promo-1".to_owned(),
+            failed_message: "promotion failed".to_owned(),
+            product_ids: vec!["1001".to_owned(), "1002".to_owned()],
+            ..Default::default()
+        }),
+        campaign_banner_display_result: Some(CampaignBannerDisplayResult {
+            campaign_banner_display_result: 2,
+            ..Default::default()
+        }),
+        campaign_banner_display: Some(CampaignBannerDisplay {
+            image_url: "https://cdn.example/campaign.webp".to_owned(),
+            campaign_banner_is_display: true,
+            source_from: 4,
+            born_time_ms: "6789".to_owned(),
+            billboard_version: 5,
+            da_info: HashMap::from([(
+                "campaign_secret_key".to_owned(),
+                "campaign_secret_value".to_owned(),
+            )]),
+            ..Default::default()
+        }),
+        refresh_live_bag_info: Some(RefreshLiveBagInfo {
+            refresh_live_bag_types: vec![1, 2],
+            ..Default::default()
+        }),
+        anchor_pin_card_reset_type: 8,
+        voucher: Some(Voucher {
+            voucher_type_id: 11,
+            task_id: 12,
+            task_type: 3,
+            live_voucher_type: 4,
+            creator_operation_unique_id: "must-not-be-carried".to_owned(),
+            voucher_max_face_value: "5".to_owned(),
+            ..Default::default()
+        }),
+        oec_live_shopping_message_v2: Some(OecLiveShoppingMessageV2 {
+            actions: HashMap::from([(
+                1001_i64,
+                EcomLiveElementActions {
+                    atom_actions: vec![AtomAction {
+                        r#type: 7,
+                        request_item: Some(Default::default()),
+                        ..Default::default()
+                    }],
+                    version: 9,
+                    ..Default::default()
+                },
+            )]),
+            commerce_info: Some(CommerceInfo {
+                product_info: HashMap::from([(1001_i64, Default::default())]),
+                pop_card_info: Some(PopCardInfo {
+                    pop_product_id: 1001,
+                    pop_card_type: 2,
+                    pop_card_id: 33,
+                    ..Default::default()
+                }),
+                popup_window_info: Some(Default::default()),
+                voucher_info: HashMap::from([(2002_i64, Default::default())]),
+                auction_info: Some(Default::default()),
+                ..Default::default()
+            }),
+            msg_meta: Some(MsgMeta {
+                source_operate_ms: 111_000,
+                server_send_ms: 222_000,
+                reasons: vec!["secret-reason-must-not-be-carried".to_owned()],
+                ..Default::default()
+            }),
+            ..Default::default()
+        }),
+        ..Default::default()
+    }
+    .encode_to_vec();
+
+    let event = decode_event(method::OEC_LIVE_SHOPPING, &payload);
+    let LiveEvent::OecLiveShopping(shopping) = &event else {
+        panic!("expected oec live shopping, got {event:?}");
+    };
+    assert_eq!(shopping.action_type, 2, "raw code preserved");
+    assert_eq!(shopping.live_product_number, 7);
+    assert_eq!(shopping.pin_card_delay_time, 1500);
+    assert_eq!(shopping.card_type, 6);
+    assert_eq!(shopping.anchor_pin_card_reset_type, 8);
+    assert!(shopping.has_trace_info);
+    let pop = shopping.pop_product.as_ref().expect("pop product summary");
+    assert_eq!(pop.title, "Popped product");
+    assert_eq!(pop.price, "$9.99");
+    assert_eq!(pop.image_url, "https://cdn.example/pop.webp");
+    assert_eq!(pop.product_type, "physical");
+    assert_eq!(pop.product_id, 1001);
+    assert_eq!(pop.source, "pop_source");
+    assert_eq!(pop.source_from, 3);
+    assert_eq!(pop.platform, 2);
+    assert_eq!(pop.product_status, 1);
+    assert_eq!(shopping.hot_tag_count, 2);
+    assert_eq!(shopping.hot_tags.len(), 2);
+    assert_eq!(shopping.hot_tags[0].product_id, "1001");
+    assert_eq!(shopping.hot_tags[0].hot_count, 55);
+    assert_eq!(shopping.hot_tags[1].hot_count, 0, "signed counts clamp");
+    let atmosphere = shopping
+        .atmosphere_tag_info
+        .as_ref()
+        .expect("atmosphere summary");
+    assert_eq!(atmosphere.tag_type, 2);
+    assert_eq!(atmosphere.atmosphere_tag_count, 1);
+    assert_eq!(atmosphere.atmosphere_tags[0].tag_desc, "hot tag");
+    assert_eq!(atmosphere.atmosphere_tags[0].count, 9);
+    assert_eq!(atmosphere.pin_atmosphere_tag_count, 1);
+    assert_eq!(atmosphere.pin_atmosphere_tags[0].product_id, "1002");
+    let permission = shopping
+        .live_permission_info
+        .as_ref()
+        .expect("live permission summary");
+    assert_eq!(permission.end_time, 777);
+    assert_eq!(permission.reason, "permission reason");
+    let snapshot = shopping
+        .product_snap_shot
+        .as_ref()
+        .expect("snapshot summary");
+    assert_eq!(snapshot.product_id, "1001");
+    assert_eq!(snapshot.title, "Snapshot title");
+    assert_eq!(snapshot.cover_url, "https://cdn.example/cover.webp");
+    assert_eq!(snapshot.cover_key, "cover-key");
+    assert_eq!(snapshot.cover_width, 640);
+    assert_eq!(snapshot.cover_height, 480);
+    assert_eq!(snapshot.stock_type, 1);
+    assert_eq!(snapshot.timestamp, 12_345);
+    assert!(snapshot.has_add_to_cart_button);
+    assert_eq!(snapshot.add_to_cart_status, 2);
+    assert_eq!(shopping.flash_sale_count, 1);
+    let flash = &shopping.flash_sale_atmosphere_info[0];
+    assert_eq!(flash.product_id, "1001");
+    assert_eq!(flash.activity_id, 555);
+    assert!(flash.pinned_product);
+    assert!(!flash.live_only_channel);
+    assert_eq!(flash.creator_limit_type, 4);
+    assert!(flash.has_atmosphere);
+    assert_eq!(flash.atmosphere_status, 1);
+    assert_eq!(flash.atmosphere_start_time, 10);
+    assert_eq!(flash.atmosphere_end_time, 20);
+    assert_eq!(flash.atmosphere_preheat_time, 5);
+    assert_eq!(flash.pdp_viewer_count, 77);
+    assert!(flash.has_stock);
+    assert_eq!(flash.activity_stock_status, 2);
+    assert_eq!(flash.activity_stock, 3);
+    assert_eq!(flash.activity_stock_text, "Only 3 left");
+    assert_eq!(flash.total_stock, 100);
+    let billboard = shopping.billboard_info.as_ref().expect("billboard summary");
+    assert_eq!(billboard.billboard_type, 1);
+    assert_eq!(billboard.billboard_id_count, 2);
+    assert_eq!(billboard.billboard_ids, ["bb-1", "bb-2"]);
+    assert_eq!(billboard.source_from, 2);
+    assert_eq!(billboard.born_time_ms, "12345");
+    assert_eq!(billboard.billboard_version, 3);
+    assert_eq!(billboard.da_info_count, 1);
+    let result = shopping
+        .billboard_display_result
+        .as_ref()
+        .expect("billboard display result summary");
+    assert_eq!(result.billboard_type, 1);
+    assert_eq!(result.billboard_id, "bb-1");
+    assert_eq!(result.display_result, 2);
+    assert_eq!(shopping.dispersion_count, 1);
+    assert_eq!(shopping.dispersion_info[0].dispersion_path, 3);
+    assert!(shopping.dispersion_info[0].has_delay_param);
+    assert_eq!(shopping.dispersion_info[0].min_delay_ms, 10);
+    assert_eq!(shopping.dispersion_info[0].max_delay_ms, 20);
+    let promotion = shopping.promotion_info.as_ref().expect("promotion summary");
+    assert_eq!(promotion.promotion_id, "promo-1");
+    assert_eq!(promotion.failed_message, "promotion failed");
+    assert_eq!(promotion.product_id_count, 2);
+    assert_eq!(promotion.product_ids, ["1001", "1002"]);
+    assert!(shopping.has_campaign_banner_display_result);
+    assert_eq!(shopping.campaign_banner_display_result, 2);
+    let campaign = shopping
+        .campaign_banner_display
+        .as_ref()
+        .expect("campaign banner summary");
+    assert_eq!(campaign.image_url, "https://cdn.example/campaign.webp");
+    assert!(campaign.is_display);
+    assert_eq!(campaign.source_from, 4);
+    assert_eq!(campaign.born_time_ms, "6789");
+    assert_eq!(campaign.billboard_version, 5);
+    assert_eq!(campaign.da_info_count, 1);
+    assert!(shopping.has_refresh_live_bag_info);
+    assert_eq!(shopping.refresh_live_bag_type_count, 2);
+    assert_eq!(shopping.refresh_live_bag_types, [1, 2]);
+    let voucher = shopping.voucher.as_ref().expect("voucher summary");
+    assert_eq!(voucher.voucher_type_id, 11);
+    assert_eq!(voucher.task_id, 12);
+    assert_eq!(voucher.task_type, 3);
+    assert_eq!(voucher.live_voucher_type, 4);
+    assert_eq!(voucher.voucher_max_face_value, "5");
+    let v2 = shopping
+        .oec_live_shopping_message_v2
+        .as_ref()
+        .expect("v2 summary");
+    assert_eq!(v2.action_count, 1);
+    assert_eq!(v2.actions.len(), 1);
+    assert_eq!(v2.actions[0].key, 1001);
+    assert_eq!(v2.actions[0].version, 9);
+    assert_eq!(v2.actions[0].atom_action_count, 1);
+    assert!(v2.has_commerce_info);
+    assert_eq!(v2.commerce_product_count, 1);
+    assert_eq!(v2.commerce_voucher_count, 1);
+    assert!(v2.has_pop_card_info);
+    assert_eq!(v2.pop_product_id, 1001);
+    assert_eq!(v2.pop_card_type, 2);
+    assert_eq!(v2.pop_card_id, 33);
+    assert!(v2.has_popup_window_info);
+    assert!(v2.has_auction_info);
+    assert!(v2.has_msg_meta);
+    assert_eq!(v2.source_operate_ms, 111_000);
+    assert_eq!(v2.server_send_ms, 222_000);
+    assert_eq!(v2.msg_meta_reason_count, 1);
+    assert!(event.user().is_none());
+    assert_eq!(event.method(), method::OEC_LIVE_SHOPPING);
+    // Trace timings, product links, analytics entries, button hints, the
+    // voucher operation id and v2 reason strings stay in the raw envelope.
+    let json = serde_json::to_string(&event).unwrap();
+    assert!(!json.contains("must-not-be-carried"), "{json}");
+    assert!(!json.contains("secret"), "{json}");
+    assert!(!json.contains("987654"), "{json}");
+
+    let bare = WebcastOecLiveShoppingMessage::default().encode_to_vec();
+    let LiveEvent::OecLiveShopping(bare) = decode_event(method::OEC_LIVE_SHOPPING, &bare) else {
+        panic!("expected oec live shopping");
+    };
+    assert_eq!(*bare, ttl_live_events::OecLiveShoppingEvent::default());
+}
+
+#[test]
+fn oec_live_shopping_lists_are_capped() {
+    let payload = WebcastOecLiveShoppingMessage {
+        hot_tags: (0..MAX_OEC_HOT_TAGS_PER_EVENT + 2)
+            .map(|_| HotTag::default())
+            .collect(),
+        atmosphere_tag_info: Some(AtmosphereTagInfo {
+            atmosphere_tags: (0..MAX_OEC_ATMOSPHERE_TAGS_PER_EVENT + 2)
+                .map(|_| ProductAtmosphereTag::default())
+                .collect(),
+            pin_atmosphere_tags: (0..MAX_OEC_ATMOSPHERE_TAGS_PER_EVENT + 1)
+                .map(|_| ProductAtmosphereTag::default())
+                .collect(),
+            ..Default::default()
+        }),
+        flash_sale_atmosphere_info: (0..MAX_OEC_FLASH_SALE_INFOS_PER_EVENT + 2)
+            .map(|_| FlashSaleAtmosphereInfo::default())
+            .collect(),
+        billboard_info: Some(BillboardInfo {
+            billboard_ids: (0..MAX_OEC_BILLBOARD_IDS_PER_EVENT + 2)
+                .map(|index| format!("bb-{index}"))
+                .collect(),
+            ..Default::default()
+        }),
+        dispersion_info: (0..MAX_OEC_DISPERSION_INFOS_PER_EVENT + 2)
+            .map(|_| DispersionInfo::default())
+            .collect(),
+        promotion_info: Some(PromotionInfo {
+            product_ids: (0..MAX_OEC_PROMOTION_PRODUCT_IDS_PER_EVENT + 2)
+                .map(|index| format!("p-{index}"))
+                .collect(),
+            ..Default::default()
+        }),
+        refresh_live_bag_info: Some(RefreshLiveBagInfo {
+            refresh_live_bag_types: (0..MAX_OEC_REFRESH_LIVE_BAG_TYPES_PER_EVENT as i32 + 2)
+                .collect(),
+            ..Default::default()
+        }),
+        oec_live_shopping_message_v2: Some(OecLiveShoppingMessageV2 {
+            actions: (0..MAX_OEC_V2_ACTIONS_PER_EVENT as i64 + 2)
+                .map(|key| (key, EcomLiveElementActions::default()))
+                .collect(),
+            ..Default::default()
+        }),
+        ..Default::default()
+    }
+    .encode_to_vec();
+
+    let LiveEvent::OecLiveShopping(shopping) = decode_event(method::OEC_LIVE_SHOPPING, &payload)
+    else {
+        panic!("expected oec live shopping");
+    };
+    assert_eq!(shopping.hot_tags.len(), MAX_OEC_HOT_TAGS_PER_EVENT);
+    assert_eq!(
+        shopping.hot_tag_count,
+        (MAX_OEC_HOT_TAGS_PER_EVENT + 2) as u64
+    );
+    let atmosphere = shopping
+        .atmosphere_tag_info
+        .as_ref()
+        .expect("atmosphere summary");
+    assert_eq!(
+        atmosphere.atmosphere_tags.len(),
+        MAX_OEC_ATMOSPHERE_TAGS_PER_EVENT
+    );
+    assert_eq!(
+        atmosphere.atmosphere_tag_count,
+        (MAX_OEC_ATMOSPHERE_TAGS_PER_EVENT + 2) as u64
+    );
+    assert_eq!(
+        atmosphere.pin_atmosphere_tags.len(),
+        MAX_OEC_ATMOSPHERE_TAGS_PER_EVENT
+    );
+    assert_eq!(
+        atmosphere.pin_atmosphere_tag_count,
+        (MAX_OEC_ATMOSPHERE_TAGS_PER_EVENT + 1) as u64
+    );
+    assert_eq!(
+        shopping.flash_sale_atmosphere_info.len(),
+        MAX_OEC_FLASH_SALE_INFOS_PER_EVENT
+    );
+    assert_eq!(
+        shopping.flash_sale_count,
+        (MAX_OEC_FLASH_SALE_INFOS_PER_EVENT + 2) as u64
+    );
+    let billboard = shopping.billboard_info.as_ref().expect("billboard summary");
+    assert_eq!(
+        billboard.billboard_ids.len(),
+        MAX_OEC_BILLBOARD_IDS_PER_EVENT
+    );
+    assert_eq!(
+        billboard.billboard_id_count,
+        (MAX_OEC_BILLBOARD_IDS_PER_EVENT + 2) as u64
+    );
+    assert_eq!(
+        shopping.dispersion_info.len(),
+        MAX_OEC_DISPERSION_INFOS_PER_EVENT
+    );
+    assert_eq!(
+        shopping.dispersion_count,
+        (MAX_OEC_DISPERSION_INFOS_PER_EVENT + 2) as u64
+    );
+    let promotion = shopping.promotion_info.as_ref().expect("promotion summary");
+    assert_eq!(
+        promotion.product_ids.len(),
+        MAX_OEC_PROMOTION_PRODUCT_IDS_PER_EVENT
+    );
+    assert_eq!(
+        promotion.product_id_count,
+        (MAX_OEC_PROMOTION_PRODUCT_IDS_PER_EVENT + 2) as u64
+    );
+    assert_eq!(
+        shopping.refresh_live_bag_types.len(),
+        MAX_OEC_REFRESH_LIVE_BAG_TYPES_PER_EVENT
+    );
+    assert_eq!(
+        shopping.refresh_live_bag_type_count,
+        (MAX_OEC_REFRESH_LIVE_BAG_TYPES_PER_EVENT + 2) as u64
+    );
+    let v2 = shopping
+        .oec_live_shopping_message_v2
+        .as_ref()
+        .expect("v2 summary");
+    assert_eq!(v2.actions.len(), MAX_OEC_V2_ACTIONS_PER_EVENT);
+    assert_eq!(v2.action_count, (MAX_OEC_V2_ACTIONS_PER_EVENT + 2) as u64);
+    assert_eq!(v2.actions[0].key, 0, "map entries are sorted by key");
+    assert_eq!(
+        v2.actions[v2.actions.len() - 1].key,
+        MAX_OEC_V2_ACTIONS_PER_EVENT as i64 - 1
+    );
+}
+
+#[test]
+fn synthetic_and_transport_methods_keep_the_unknown_fallback() {
+    // A schema-backed transport/synthetic method with no semantic
+    // normaliser stays `Unknown` with its bytes intact — never a typed
+    // event, never the structural wire representation.
+    let payload = ttl_live_proto::webcast::im::WebcastPushFrame {
+        seq_id: 42,
+        ..Default::default()
+    }
+    .encode_to_vec();
+    let event = decode_event("WebcastPushFrame", &payload);
+    assert_eq!(
+        event,
+        LiveEvent::Unknown {
+            method: "WebcastPushFrame".to_owned(),
+            payload: payload.clone(),
+        },
+        "{event:?}"
+    );
+
+    let payload = ttl_live_proto::webcast::im::WebcastSystemMessage {
+        message: "system".to_owned(),
+        ..Default::default()
+    }
+    .encode_to_vec();
+    assert_eq!(
+        decode_event("WebcastSystemMessage", &payload),
+        LiveEvent::Unknown {
+            method: "WebcastSystemMessage".to_owned(),
+            payload,
+        }
+    );
 }

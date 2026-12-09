@@ -6,24 +6,34 @@
 
 use prost::Message;
 use ttl_live_proto::messages::common::Text;
+use ttl_live_proto::messages::ext::{HotTag, PopProduct, WebcastOecLiveShoppingMessage};
 use ttl_live_proto::messages::redenvelope::WebcastEnvelopeMessage;
 use ttl_live_proto::messages::{
-    BoostCard, CaptionContent, Contributor, HourlyRankRewardInfo, MessageEntity, PollOptionInfo,
-    UserFanTicket, WebcastAccessControlMessage, WebcastBarrageMessage, WebcastBoostCardMessage,
-    WebcastBottomMessage, WebcastCapsuleMessage, WebcastCaptionMessage, WebcastChatMessage,
-    WebcastControlMessage, WebcastEmoteChatMessage, WebcastGameRankNotifyMessage,
-    WebcastGiftBroadcastMessage, WebcastGiftDynamicRestrictionMessage, WebcastGiftMessage,
-    WebcastGiftPanelUpdateMessage, WebcastGiftPromptMessage, WebcastGuideMessage,
-    WebcastHourlyRankRewardMessage, WebcastImDeleteMessage, WebcastInRoomBannerMessage,
-    WebcastLikeMessage, WebcastLinkMessage, WebcastLinkMicArmies, WebcastLinkMicBattle,
-    WebcastLinkMicBattleItemCard, WebcastLinkMicBattlePunishFinish, WebcastLinkMicFanTicketMethod,
-    WebcastLinkMicMethod, WebcastLinkmicBattleTaskMessage, WebcastLiveGameIntroMessage,
-    WebcastLiveIntroMessage, WebcastMarqueeAnnouncementMessage, WebcastMemberMessage,
-    WebcastMsgDetectMessage, WebcastPollMessage, WebcastQuestionNewMessage, WebcastRankTextMessage,
-    WebcastRoomMessage, WebcastRoomNotifyMessage, WebcastRoomPinMessage, WebcastRoomUserSeqMessage,
-    WebcastRoomVerifyMessage, WebcastSocialMessage, WebcastSubNotifyMessage,
-    WebcastUnauthorizedMemberMessage, WebcastViewerPicksUpdateMessage,
+    AtmosphereTagInfo, BillboardInfo, BoostCard, CampaignBannerDisplay, CaptionContent,
+    Contributor, DispersionInfo, FlashSaleAtmosphereInfo, HourlyRankRewardInfo, MessageEntity,
+    OfflineGameInfo, PerceptionDialogInfo, PollOptionInfo, ProductAtmosphereTag, ProductSnapShot,
+    PromotionInfo, PunishEventInfo, RankAnimationInfo, RankUpdate, UnionAnimationInfo,
+    UserFanTicket, Voucher, WebcastAccessControlMessage, WebcastBarrageMessage,
+    WebcastBoostCardMessage, WebcastBottomMessage, WebcastCapsuleMessage, WebcastCaptionMessage,
+    WebcastChatMessage, WebcastControlMessage, WebcastEmoteChatMessage,
+    WebcastGameRankNotifyMessage, WebcastGiftBroadcastMessage,
+    WebcastGiftDynamicRestrictionMessage, WebcastGiftMessage, WebcastGiftPanelUpdateMessage,
+    WebcastGiftPromptMessage, WebcastGuideMessage, WebcastHourlyRankRewardMessage,
+    WebcastImDeleteMessage, WebcastInRoomBannerMessage, WebcastLikeMessage, WebcastLinkMessage,
+    WebcastLinkMicArmies, WebcastLinkMicBattle, WebcastLinkMicBattleItemCard,
+    WebcastLinkMicBattlePunishFinish, WebcastLinkMicFanTicketMethod, WebcastLinkMicMethod,
+    WebcastLinkmicBattleTaskMessage, WebcastLiveGameIntroMessage, WebcastLiveIntroMessage,
+    WebcastMarqueeAnnouncementMessage, WebcastMemberMessage, WebcastMsgDetectMessage,
+    WebcastNoticeMessage, WebcastPartnershipDropsUpdateMessage,
+    WebcastPartnershipGameOfflineMessage, WebcastPartnershipPunishMessage,
+    WebcastPerceptionMessage, WebcastPollMessage, WebcastQuestionNewMessage,
+    WebcastRankTextMessage, WebcastRankUpdateMessage, WebcastRoomMessage, WebcastRoomNotifyMessage,
+    WebcastRoomPinMessage, WebcastRoomUserSeqMessage, WebcastRoomVerifyMessage,
+    WebcastSocialMessage, WebcastSpeakerMessage, WebcastSubNotifyMessage,
+    WebcastSubPinEventMessage, WebcastToastMessage, WebcastUnauthorizedMemberMessage,
+    WebcastViewerPicksUpdateMessage,
 };
+use ttl_live_proto::webcast::chatroom::api::SubPinCard;
 use ttl_live_proto::webcast::im::{
     BizSpotInfo, WebcastLinkMicLayoutStateMessage, WebcastLinkStateMessage,
 };
@@ -33,6 +43,7 @@ use ttl_live_proto::webcast::linkmic::common::{
 use ttl_live_proto::webcast::model::base::emoji::EmoteModel;
 use ttl_live_proto::webcast::model::base::user::BadgeStruct;
 use ttl_live_proto::webcast::model::base::ImageModel;
+use ttl_live_proto::webcast::model::data::oec_msg::OecLiveShoppingMessageV2;
 use ttl_live_proto::webcast::model::game::WebcastAccessRecallMessage;
 use ttl_live_proto::webcast::model::gift::model::{LiveStreamSubGoal, WebcastGoalUpdateMessage};
 use ttl_live_proto::webcast::model::live::r#match::{
@@ -45,6 +56,7 @@ use ttl_live_proto::webcast::model::message::battle::{
 use ttl_live_proto::webcast::model::message::linkcore::{
     AllListUser, Player, WebcastLinkLayerMessage,
 };
+use ttl_live_proto::webcast::model::rank::RankTabInfo;
 use ttl_live_proto::webcast::model::viewer_picks::GiftPickWithScore;
 use ttl_live_proto::webcast::model::Gift;
 use ttl_live_proto::webcast::model::VoteUser;
@@ -67,9 +79,19 @@ use crate::event::{
     LinkMicFanTicketUser, LinkMicLayoutSpot, LinkMicLayoutStateEvent, LinkStateEvent,
     LinkStateLayoutSummary, LinkStatePosIdentity, LinkStateSpot, LinkStateUserState, LiveEmote,
     LiveEvent, LiveGameIntroEvent, LiveIntroBadge, LiveIntroEvent, MarqueeAnnouncementEntity,
-    MarqueeAnnouncementEvent, MemberEvent, MsgDetectEvent, PollEvent, PollOption, PollVoter,
-    QuestionEvent, RankTextEvent, RoomEvent, RoomNotifySummary, RoomPinEvent, RoomUserEvent,
-    RoomVerifyEvent, SocialEvent, SubscribeEvent, UnauthorizedMemberEvent, ViewerGiftPick,
+    MarqueeAnnouncementEvent, MemberEvent, MsgDetectEvent, NoticeEvent, OecAtmosphereTagSummary,
+    OecBillboardDisplayResultSummary, OecBillboardSummary, OecCampaignBannerDisplaySummary,
+    OecDispersionSummary, OecElementActionsSummary, OecFlashSaleAtmosphereSummary,
+    OecHotTagSummary, OecLivePermissionSummary, OecLiveShoppingEvent, OecLiveShoppingV2Summary,
+    OecPopProductSummary, OecProductAtmosphereTagSummary, OecProductSnapshotSummary,
+    OecPromotionSummary, OecVoucherSummary, PartnershipDropsUpdateEvent,
+    PartnershipGameOfflineEvent, PartnershipOfflineGameSummary, PartnershipPunishEvent,
+    PerceptionDialogSummary, PerceptionEvent, PerceptionFeedbackOptionSummary, PollEvent,
+    PollOption, PollVoter, PunishSummary, QuestionEvent, RankAnimationSummary, RankListTabSummary,
+    RankTabSummary, RankTextEvent, RankUnionAnimationSummary, RankUpdateEvent, RankUpdateSummary,
+    RoomEvent, RoomNotifyEvent, RoomNotifySummary, RoomPinEvent, RoomUserEvent, RoomVerifyEvent,
+    SocialEvent, SpeakerEvent, SubGoalPinCardSummary, SubPinCardSummary, SubPinEvent,
+    SubscribeEvent, ToastEvent, UnauthorizedMemberEvent, ValidRanksSummary, ViewerGiftPick,
     ViewerPicksUpdateEvent, MAX_BARRAGE_EVENT_PARAMS_PER_EVENT, MAX_BATTLE_ENTRIES_PER_EVENT,
     MAX_BATTLE_USERS_PER_EVENT, MAX_BOOST_CARDS_PER_EVENT, MAX_CAPTION_CONTENTS_PER_EVENT,
     MAX_EMOTES_PER_EVENT, MAX_EMOTE_ID_LENGTH, MAX_EMOTE_URL_LENGTH,
@@ -79,9 +101,16 @@ use crate::event::{
     MAX_LINKED_USERS_PER_EVENT, MAX_LINK_MIC_LAYOUT_SPOTS_PER_EVENT,
     MAX_LINK_STATE_MUTED_CHANNELS_PER_EVENT, MAX_LINK_STATE_SPOTS_PER_EVENT,
     MAX_LINK_STATE_UI_POSITIONS_PER_EVENT, MAX_LINK_STATE_USER_STATES_PER_EVENT,
-    MAX_LIVE_INTRO_BADGES_PER_EVENT, MAX_MARQUEE_ENTITIES_PER_EVENT, MAX_POLL_OPTIONS_PER_EVENT,
-    MAX_POLL_VOTERS_PER_OPTION, MAX_ROOM_NOTIFY_FLEX_SETTINGS_PER_EVENT, MAX_TEXT_PIECES_PER_TEXT,
-    MAX_VIEWER_PICKS_PER_EVENT,
+    MAX_LIVE_INTRO_BADGES_PER_EVENT, MAX_MARQUEE_ENTITIES_PER_EVENT,
+    MAX_OEC_ATMOSPHERE_TAGS_PER_EVENT, MAX_OEC_BILLBOARD_IDS_PER_EVENT,
+    MAX_OEC_DISPERSION_INFOS_PER_EVENT, MAX_OEC_FLASH_SALE_INFOS_PER_EVENT,
+    MAX_OEC_HOT_TAGS_PER_EVENT, MAX_OEC_PROMOTION_PRODUCT_IDS_PER_EVENT,
+    MAX_OEC_REFRESH_LIVE_BAG_TYPES_PER_EVENT, MAX_OEC_V2_ACTIONS_PER_EVENT,
+    MAX_PARTNERSHIP_OFFLINE_GAMES_PER_EVENT, MAX_PERCEPTION_FEEDBACK_OPTIONS_PER_EVENT,
+    MAX_POLL_OPTIONS_PER_EVENT, MAX_POLL_VOTERS_PER_OPTION, MAX_RANK_TABS_PER_EVENT,
+    MAX_RANK_TAB_GROUPS_PER_EVENT, MAX_RANK_TYPE_IDS_PER_EVENT,
+    MAX_RANK_UNION_ANIMATIONS_PER_EVENT, MAX_RANK_UPDATES_PER_EVENT,
+    MAX_ROOM_NOTIFY_FLEX_SETTINGS_PER_EVENT, MAX_TEXT_PIECES_PER_TEXT, MAX_VIEWER_PICKS_PER_EVENT,
 };
 use crate::user::EventUser;
 
@@ -2615,6 +2644,652 @@ pub(crate) fn msg_detect(payload: &[u8]) -> Result<LiveEvent, prost::DecodeError
         api_recv_time_ms: time_info.map(|info| info.api_recv_time_ms).unwrap_or(0),
         api_send_to_goim_ms: time_info.map(|info| info.api_send_to_goim_ms).unwrap_or(0),
     }))
+}
+
+pub(crate) fn notice(payload: &[u8]) -> Result<LiveEvent, prost::DecodeError> {
+    let message = WebcastNoticeMessage::decode(payload)?;
+    Ok(LiveEvent::Notice(NoticeEvent {
+        content: message.content,
+        notice_type: message.notice_type,
+        style: message.style,
+        scene: message.scene,
+        title: text_string(message.title.as_ref()),
+        violation_reason: text_string(message.violation_reason.as_ref()),
+        display_text: text_string(message.display_text.as_ref()),
+        tips_title: text_string(message.tips_title.as_ref()),
+        tips_url: message.tips_url,
+        notice_title: text_string(message.notice_title.as_ref()),
+        notice_content: text_string(message.notice_content.as_ref()),
+    }))
+}
+
+pub(crate) fn partnership_drops_update(payload: &[u8]) -> Result<LiveEvent, prost::DecodeError> {
+    let message = WebcastPartnershipDropsUpdateMessage::decode(payload)?;
+    Ok(LiveEvent::PartnershipDropsUpdate(
+        PartnershipDropsUpdateEvent {
+            change_mode: message.change_mode,
+            drops_id: message.drops_id,
+            task_id: message.task_id,
+            event_id: message.event_id,
+            anchor_uid: message.anchor_uid,
+        },
+    ))
+}
+
+pub(crate) fn partnership_game_offline(payload: &[u8]) -> Result<LiveEvent, prost::DecodeError> {
+    let message = WebcastPartnershipGameOfflineMessage::decode(payload)?;
+    Ok(LiveEvent::PartnershipGameOffline(
+        PartnershipGameOfflineEvent {
+            game_count: message.offline_game_list.len() as u64,
+            games: message
+                .offline_game_list
+                .iter()
+                .take(MAX_PARTNERSHIP_OFFLINE_GAMES_PER_EVENT)
+                .map(partnership_offline_game)
+                .collect(),
+        },
+    ))
+}
+
+fn partnership_offline_game(game: &OfflineGameInfo) -> PartnershipOfflineGameSummary {
+    PartnershipOfflineGameSummary {
+        task_id: game.task_id.clone(),
+        toast_title: game.toast_title.clone(),
+        toast_text: game.toast_text.clone(),
+        task_list_len: game.task_list_len,
+        offline_type: game.offline_type,
+        game_id: game.game_id.clone(),
+        task_type: game.task_type,
+    }
+}
+
+pub(crate) fn partnership_punish(payload: &[u8]) -> Result<LiveEvent, prost::DecodeError> {
+    let message = WebcastPartnershipPunishMessage::decode(payload)?;
+    Ok(LiveEvent::PartnershipPunish(PartnershipPunishEvent {
+        punish_info: message.punish_info.as_ref().map(punish_summary),
+    }))
+}
+
+/// Bounded summary of a punish block. `punish_id` and
+/// `punish_perception_code` are deliberately never read here (see
+/// [`PunishSummary`]).
+fn punish_summary(punish: &PunishEventInfo) -> PunishSummary {
+    PunishSummary {
+        punish_type: punish.punish_type.clone(),
+        punish_reason: punish.punish_reason.clone(),
+        show_reason: punish.show_reason.clone(),
+        violation_uid: punish.violation_uid,
+        violation_uid_str: punish.violation_uid_str.clone(),
+        punish_type_id: punish.punish_type_id,
+        duration: punish.duration,
+        end_time: punish.end_time,
+    }
+}
+
+pub(crate) fn perception(payload: &[u8]) -> Result<LiveEvent, prost::DecodeError> {
+    let message = WebcastPerceptionMessage::decode(payload)?;
+    Ok(LiveEvent::Perception(PerceptionEvent {
+        dialog: message.dialog.as_ref().map(perception_dialog),
+        punish_info: message.punish_info.as_ref().map(punish_summary),
+        end_time: message.end_time,
+        show_violation_warning: message.show_violation_warning,
+        toast: text_string(message.toast.as_ref()),
+        float_style: message.float_style,
+        float_text: text_string(message.float_text.as_ref()),
+        float_icon_type: message.float_icon_type,
+        // The sheet detail is large and duplicative of the dialog; only
+        // its presence is carried (see `PerceptionEvent`).
+        has_sheet: message.sheet.is_some(),
+    }))
+}
+
+fn perception_dialog(dialog: &PerceptionDialogInfo) -> PerceptionDialogSummary {
+    PerceptionDialogSummary {
+        icon_type: dialog.icon_type,
+        title: text_string(dialog.title.as_ref()),
+        sub_title: text_string(dialog.sub_title.as_ref()),
+        advice_action_text: text_string(dialog.advice_action_text.as_ref()),
+        default_action_text: text_string(dialog.default_action_text.as_ref()),
+        close_action_text: text_string(dialog.close_action_text.as_ref()),
+        violation_detail_url: dialog.violation_detail_url.clone(),
+        scene: dialog.scene,
+        target_user_id: dialog.target_user_id,
+        target_room_id: dialog.target_room_id,
+        count_down_time: dialog.count_down_time,
+        show_feedback: dialog.show_feedback,
+        policy_tip: dialog.policy_tip,
+        appeal_popup: dialog.appeal_popup,
+        feedback_option_count: dialog.feedback_options.len() as u64,
+        feedback_options: dialog
+            .feedback_options
+            .iter()
+            .take(MAX_PERCEPTION_FEEDBACK_OPTIONS_PER_EVENT)
+            .map(|option| PerceptionFeedbackOptionSummary {
+                id: option.id,
+                content_key: option.content_key.clone(),
+            })
+            .collect(),
+    }
+}
+
+pub(crate) fn rank_update(payload: &[u8]) -> Result<LiveEvent, prost::DecodeError> {
+    let message = WebcastRankUpdateMessage::decode(payload)?;
+    Ok(LiveEvent::RankUpdate(RankUpdateEvent {
+        group_type: message.group_type,
+        op_type: message.op_type,
+        rank_priority: message.rank_priority,
+        is_animation_loop_play: message.is_animation_loop_play,
+        animation_loop_for_off: message.animation_loop_for_off,
+        update_count: message.updates.len() as u64,
+        updates: message
+            .updates
+            .iter()
+            .take(MAX_RANK_UPDATES_PER_EVENT)
+            .map(rank_update_summary)
+            .collect(),
+        tab_count: message.tabs.len() as u64,
+        tabs: message
+            .tabs
+            .iter()
+            .take(MAX_RANK_TABS_PER_EVENT)
+            .map(rank_tab_summary)
+            .collect(),
+        union_animation_count: message.union_animation.len() as u64,
+        union_animations: message
+            .union_animation
+            .iter()
+            .take(MAX_RANK_UNION_ANIMATIONS_PER_EVENT)
+            .map(rank_union_animation)
+            .collect(),
+        tab_group_count: message.tab_info.len() as u64,
+        tab_groups: message
+            .tab_info
+            .iter()
+            .take(MAX_RANK_TAB_GROUPS_PER_EVENT)
+            .map(|group| RankListTabSummary {
+                supported_version: group.supported_version,
+                tab_count: group.tabs.len() as u64,
+                tabs: group
+                    .tabs
+                    .iter()
+                    .take(MAX_RANK_TABS_PER_EVENT)
+                    .map(rank_tab_summary)
+                    .collect(),
+            })
+            .collect(),
+        valid_ranks: message.valid_ranks.as_ref().map(|valid| ValidRanksSummary {
+            is_effect: valid.is_effect,
+            rank_type_count: valid.rank_types.len() as u64,
+            rank_types: valid
+                .rank_types
+                .iter()
+                .take(MAX_RANK_TYPE_IDS_PER_EVENT)
+                .copied()
+                .collect(),
+        }),
+    }))
+}
+
+fn rank_update_summary(update: &RankUpdate) -> RankUpdateSummary {
+    // The opaque `prompt` bytes and the `affiliated_info` detail are
+    // deliberately never read into the stable struct (see
+    // `RankUpdateSummary`); only their presence is recorded.
+    let class_info = update.class_info.as_ref();
+    RankUpdateSummary {
+        rank_type: update.rank_type,
+        own_rank: update.own_rank,
+        default_content: text_string(update.default_content.as_ref()),
+        show_entrance_animation: update.show_entrance_animation,
+        countdown: update.countdown,
+        belong_type: update.belong_type,
+        request_first_show_type: update.request_first_show_type,
+        supported_version: update.supported_version,
+        owner_on_rank: update.owneronrank,
+        current_score: update.current_score,
+        list_schema: update.list_schema.clone(),
+        entrance_icon_url: first_model_image_url(update.entranceicon.as_ref()),
+        animation: update.animation_info.as_ref().map(rank_animation),
+        has_class_info: class_info.is_some(),
+        class_type: class_info.map(|info| info.class_type).unwrap_or(0),
+        class_star_count: class_info.map(|info| info.star_count).unwrap_or(0),
+        has_affiliated_info: update.affiliated_info.is_some(),
+        has_prompt: !update.prompt.is_empty(),
+    }
+}
+
+fn rank_animation(animation: &RankAnimationInfo) -> RankAnimationSummary {
+    RankAnimationSummary {
+        animation_type: animation.r#type,
+        background_color_string: animation.background_color_string.clone(),
+        content_text: text_string(animation.content_text.as_ref()),
+        duration: animation.duration,
+        tile_content_count: animation.tile_content.len() as u64,
+    }
+}
+
+fn rank_tab_summary(tab: &RankTabInfo) -> RankTabSummary {
+    RankTabSummary {
+        rank_type: tab.rank_type,
+        title: tab.title.clone(),
+        title_text: text_string(tab.title_text.as_ref()),
+        list_lynx_type: tab.list_lynx_type,
+    }
+}
+
+fn rank_union_animation(union: &UnionAnimationInfo) -> RankUnionAnimationSummary {
+    RankUnionAnimationSummary {
+        union_type: union.union_type,
+        supported_version: union.supported_version,
+        rank_type_count: union.rank_type_array.len() as u64,
+        rank_types: union
+            .rank_type_array
+            .iter()
+            .take(MAX_RANK_TYPE_IDS_PER_EVENT)
+            .copied()
+            .collect(),
+    }
+}
+
+pub(crate) fn room_notify(payload: &[u8]) -> Result<LiveEvent, prost::DecodeError> {
+    let message = WebcastRoomNotifyMessage::decode(payload)?;
+    // `privilege_log_extra` (order identifiers) and the `event_tracking`
+    // sender/receiver/order detail are deliberately never read here; only
+    // the tracking block's presence and anchor id are carried (see
+    // `RoomNotifyEvent`).
+    Ok(LiveEvent::RoomNotify(RoomNotifyEvent {
+        notify_type: message.notify_type,
+        content: message.content,
+        schema: message.schema,
+        notify_class: message.notify_class,
+        source: message.source,
+        from_user_id: message.from_user_id,
+        to_anchor_id: message.to_anchor_id,
+        extra_duration: message
+            .extra
+            .as_ref()
+            .map(|extra| extra.duration)
+            .unwrap_or(0),
+        has_extra: message.extra.is_some(),
+        flex_setting: capped_ids(
+            &message.flex_setting,
+            MAX_ROOM_NOTIFY_FLEX_SETTINGS_PER_EVENT,
+        ),
+        has_event_tracking: message.event_tracking.is_some(),
+        event_tracking_anchor_id: message
+            .event_tracking
+            .as_ref()
+            .map(|tracking| tracking.anchor_id)
+            .unwrap_or(0),
+        user: message
+            .user
+            .as_ref()
+            .map(|user| EventUser::normalize(Some(user))),
+    }))
+}
+
+pub(crate) fn speaker(payload: &[u8]) -> Result<LiveEvent, prost::DecodeError> {
+    // The schema carries only `common` for this method; the decoded
+    // message is validated and then dropped, keeping a pure marker event.
+    let _message = WebcastSpeakerMessage::decode(payload)?;
+    Ok(LiveEvent::Speaker(SpeakerEvent {}))
+}
+
+pub(crate) fn sub_pin_event(payload: &[u8]) -> Result<LiveEvent, prost::DecodeError> {
+    let message = WebcastSubPinEventMessage::decode(payload)?;
+    Ok(LiveEvent::SubPinEvent(SubPinEvent {
+        action_type: message.action_type,
+        operator_user_id: message.operator_user_id,
+        card: message.card.as_ref().map(sub_pin_card_summary),
+    }))
+}
+
+fn sub_pin_card_summary(card: &SubPinCard) -> SubPinCardSummary {
+    // `title`/`desc` are the chatroom schema's own text blocks, not
+    // `common.Text`: their content strings and raw type codes are carried
+    // verbatim and never go through `text_string` (see `SubPinCardSummary`).
+    SubPinCardSummary {
+        time_to_live: card.time_to_live,
+        title: card
+            .title
+            .as_ref()
+            .map(|title| title.content.clone())
+            .unwrap_or_default(),
+        title_type: card.title.as_ref().map(|title| title.r#type).unwrap_or(0),
+        description: card
+            .desc
+            .as_ref()
+            .map(|desc| desc.content.clone())
+            .unwrap_or_default(),
+        description_type: card.desc.as_ref().map(|desc| desc.r#type).unwrap_or(0),
+        image_url: first_model_image_url(card.image.as_ref()),
+        card_type: card.r#type,
+        card_id: card.id,
+        template_id: card.template_id,
+        action_schema: card.action_schema.clone(),
+        last_pin_timestamp: card.last_pin_timestamp,
+        highlight_text_num: card.highlight_text_num,
+        pin_source: card.pin_source,
+        icon_count: card.icons.len() as u64,
+        has_extra_info: card.extra_info.is_some(),
+        goal_pin_card: card
+            .goal_pin_card
+            .as_ref()
+            .map(|goal| SubGoalPinCardSummary {
+                goal_id: goal.goal_id,
+                time_to_live: goal.time_to_live,
+                description: goal
+                    .desc
+                    .as_ref()
+                    .map(|desc| desc.content.clone())
+                    .unwrap_or_default(),
+                description_type: goal.desc.as_ref().map(|desc| desc.r#type).unwrap_or(0),
+                target: count(goal.target),
+                progress: count(goal.progress),
+            }),
+    }
+}
+
+pub(crate) fn toast(payload: &[u8]) -> Result<LiveEvent, prost::DecodeError> {
+    let message = WebcastToastMessage::decode(payload)?;
+    Ok(LiveEvent::Toast(ToastEvent {
+        display_duration_millisecond: message.display_duration_millisecond,
+        delay_display_duration_millisecond: message.delay_display_duration_millisecond,
+        scene: message.scene,
+    }))
+}
+
+pub(crate) fn oec_live_shopping(payload: &[u8]) -> Result<LiveEvent, prost::DecodeError> {
+    let message = WebcastOecLiveShoppingMessage::decode(payload)?;
+    // The trace timing block, product link URLs, analytics-map entries,
+    // flash-sale enhancement (buyer) detail, the voucher operation id and
+    // the detailed v2 commerce blocks are deliberately never read into
+    // the stable struct beyond the documented presence/count scalars
+    // (see `OecLiveShoppingEvent` and `OecLiveShoppingV2Summary`).
+    let campaign_result = message.campaign_banner_display_result.as_ref();
+    let refresh = message.refresh_live_bag_info.as_ref();
+    Ok(LiveEvent::OecLiveShopping(Box::new(OecLiveShoppingEvent {
+        action_type: message.action_type,
+        live_product_number: message.live_product_number,
+        pin_card_delay_time: message.pin_card_delay_time,
+        card_type: message.card_type,
+        anchor_pin_card_reset_type: message.anchor_pin_card_reset_type,
+        has_trace_info: message.trace_info.is_some(),
+        pop_product: message.pop_product.as_ref().map(oec_pop_product),
+        hot_tag_count: message.hot_tags.len() as u64,
+        hot_tags: message
+            .hot_tags
+            .iter()
+            .take(MAX_OEC_HOT_TAGS_PER_EVENT)
+            .map(oec_hot_tag)
+            .collect(),
+        atmosphere_tag_info: message
+            .atmosphere_tag_info
+            .as_ref()
+            .map(oec_atmosphere_tag_info),
+        live_permission_info: message.live_permission_info.as_ref().map(|info| {
+            OecLivePermissionSummary {
+                end_time: info.end_time,
+                reason: info.reason.clone(),
+            }
+        }),
+        product_snap_shot: message.product_snap_shot.as_ref().map(oec_product_snapshot),
+        flash_sale_count: message.flash_sale_atmosphere_info.len() as u64,
+        flash_sale_atmosphere_info: message
+            .flash_sale_atmosphere_info
+            .iter()
+            .take(MAX_OEC_FLASH_SALE_INFOS_PER_EVENT)
+            .map(oec_flash_sale)
+            .collect(),
+        billboard_info: message.billboard_info.as_ref().map(oec_billboard_info),
+        billboard_display_result: message.billboard_display_result.as_ref().map(|result| {
+            OecBillboardDisplayResultSummary {
+                billboard_type: result.billboard_type,
+                billboard_id: result.billboard_id.clone(),
+                display_result: result.display_result,
+            }
+        }),
+        dispersion_count: message.dispersion_info.len() as u64,
+        dispersion_info: message
+            .dispersion_info
+            .iter()
+            .take(MAX_OEC_DISPERSION_INFOS_PER_EVENT)
+            .map(oec_dispersion)
+            .collect(),
+        promotion_info: message.promotion_info.as_ref().map(oec_promotion),
+        has_campaign_banner_display_result: campaign_result.is_some(),
+        campaign_banner_display_result: campaign_result
+            .map(|result| result.campaign_banner_display_result)
+            .unwrap_or(0),
+        campaign_banner_display: message
+            .campaign_banner_display
+            .as_ref()
+            .map(oec_campaign_banner_display),
+        has_refresh_live_bag_info: refresh.is_some(),
+        refresh_live_bag_type_count: refresh
+            .map(|info| info.refresh_live_bag_types.len() as u64)
+            .unwrap_or(0),
+        refresh_live_bag_types: refresh
+            .map(|info| {
+                info.refresh_live_bag_types
+                    .iter()
+                    .take(MAX_OEC_REFRESH_LIVE_BAG_TYPES_PER_EVENT)
+                    .copied()
+                    .collect()
+            })
+            .unwrap_or_default(),
+        voucher: message.voucher.as_ref().map(oec_voucher),
+        oec_live_shopping_message_v2: message
+            .oec_live_shopping_message_v2
+            .as_ref()
+            .map(oec_live_shopping_v2),
+    })))
+}
+
+fn oec_pop_product(product: &PopProduct) -> OecPopProductSummary {
+    // `open_url` and `schema` are deliberately never read here (see
+    // `OecPopProductSummary`).
+    OecPopProductSummary {
+        title: product.title.clone(),
+        price: product.price.clone(),
+        image_url: product.image_url.clone(),
+        product_type: product.product_type.clone(),
+        product_id: product.product_id,
+        source: product.source.clone(),
+        source_from: product.source_from,
+        platform: product.platform,
+        product_status: product.product_status,
+    }
+}
+
+fn oec_hot_tag(tag: &HotTag) -> OecHotTagSummary {
+    OecHotTagSummary {
+        product_id: tag.product_id.clone(),
+        hot_count: count(tag.hot_count),
+    }
+}
+
+fn oec_product_atmosphere_tag(tag: &ProductAtmosphereTag) -> OecProductAtmosphereTagSummary {
+    OecProductAtmosphereTagSummary {
+        product_id: tag.product_id.clone(),
+        tag_desc: tag.tag_desc.clone(),
+        count: count(tag.count),
+    }
+}
+
+fn oec_atmosphere_tag_info(info: &AtmosphereTagInfo) -> OecAtmosphereTagSummary {
+    OecAtmosphereTagSummary {
+        tag_type: info.tag_type,
+        atmosphere_tag_count: info.atmosphere_tags.len() as u64,
+        atmosphere_tags: info
+            .atmosphere_tags
+            .iter()
+            .take(MAX_OEC_ATMOSPHERE_TAGS_PER_EVENT)
+            .map(oec_product_atmosphere_tag)
+            .collect(),
+        pin_atmosphere_tag_count: info.pin_atmosphere_tags.len() as u64,
+        pin_atmosphere_tags: info
+            .pin_atmosphere_tags
+            .iter()
+            .take(MAX_OEC_ATMOSPHERE_TAGS_PER_EVENT)
+            .map(oec_product_atmosphere_tag)
+            .collect(),
+    }
+}
+
+fn oec_product_snapshot(snapshot: &ProductSnapShot) -> OecProductSnapshotSummary {
+    let cover = snapshot.cover.as_ref();
+    let button = snapshot.add_to_cart_button.as_ref();
+    OecProductSnapshotSummary {
+        product_id: snapshot.product_id.clone(),
+        title: snapshot.title.clone(),
+        cover_url: cover.map(|cover| cover.url.clone()).unwrap_or_default(),
+        cover_key: cover.map(|cover| cover.key.clone()).unwrap_or_default(),
+        cover_width: cover.map(|cover| cover.width).unwrap_or(0),
+        cover_height: cover.map(|cover| cover.height).unwrap_or(0),
+        stock_type: snapshot.stock_type,
+        timestamp: snapshot.timestamp,
+        has_add_to_cart_button: button.is_some(),
+        add_to_cart_status: button.map(|button| button.status).unwrap_or(0),
+    }
+}
+
+fn oec_flash_sale(info: &FlashSaleAtmosphereInfo) -> OecFlashSaleAtmosphereSummary {
+    // `enhancement_info` (buyer detail) is deliberately never read here.
+    let atmosphere = info.flash_sale_atmosphere.as_ref();
+    let stock = info.flash_sale_stock.as_ref();
+    OecFlashSaleAtmosphereSummary {
+        product_id: info.product_id.clone(),
+        activity_id: info.activity_id,
+        pinned_product: info.pinned_product,
+        live_only_channel: info.live_only_channel,
+        creator_limit_type: info.creator_limit_type,
+        has_atmosphere: atmosphere.is_some(),
+        atmosphere_status: atmosphere.map(|block| block.status).unwrap_or(0),
+        atmosphere_start_time: atmosphere.map(|block| block.start_time).unwrap_or(0),
+        atmosphere_end_time: atmosphere.map(|block| block.end_time).unwrap_or(0),
+        atmosphere_preheat_time: atmosphere.map(|block| block.preheat_time).unwrap_or(0),
+        pdp_viewer_count: atmosphere.map(|block| block.pdp_viewer_count).unwrap_or(0),
+        has_stock: stock.is_some(),
+        activity_stock_status: stock.map(|block| block.activity_stock_status).unwrap_or(0),
+        activity_stock: stock.map(|block| block.activity_stock).unwrap_or(0),
+        activity_stock_text: stock
+            .map(|block| block.activity_stock_text.clone())
+            .unwrap_or_default(),
+        total_stock: stock.map(|block| block.total_stock).unwrap_or(0),
+    }
+}
+
+fn oec_billboard_info(info: &BillboardInfo) -> OecBillboardSummary {
+    // The `da_info` analytics entries are deliberately never read here;
+    // only their count is carried.
+    OecBillboardSummary {
+        billboard_type: info.billboard_type,
+        billboard_id_count: info.billboard_ids.len() as u64,
+        billboard_ids: info
+            .billboard_ids
+            .iter()
+            .take(MAX_OEC_BILLBOARD_IDS_PER_EVENT)
+            .cloned()
+            .collect(),
+        source_from: info.source_from,
+        born_time_ms: info.born_time_ms.clone(),
+        billboard_version: info.billboard_version,
+        da_info_count: info.da_info.len() as u64,
+    }
+}
+
+fn oec_dispersion(info: &DispersionInfo) -> OecDispersionSummary {
+    let delay = info.delay_param.as_ref();
+    OecDispersionSummary {
+        dispersion_path: info.dispersion_path,
+        has_delay_param: delay.is_some(),
+        min_delay_ms: delay.map(|param| param.min_delay_ms).unwrap_or(0),
+        max_delay_ms: delay.map(|param| param.max_delay_ms).unwrap_or(0),
+    }
+}
+
+fn oec_promotion(info: &PromotionInfo) -> OecPromotionSummary {
+    OecPromotionSummary {
+        promotion_id: info.promotion_id.clone(),
+        failed_message: info.failed_message.clone(),
+        product_id_count: info.product_ids.len() as u64,
+        product_ids: info
+            .product_ids
+            .iter()
+            .take(MAX_OEC_PROMOTION_PRODUCT_IDS_PER_EVENT)
+            .cloned()
+            .collect(),
+    }
+}
+
+fn oec_campaign_banner_display(display: &CampaignBannerDisplay) -> OecCampaignBannerDisplaySummary {
+    // The `da_info` analytics entries are deliberately never read here;
+    // only their count is carried.
+    OecCampaignBannerDisplaySummary {
+        image_url: display.image_url.clone(),
+        is_display: display.campaign_banner_is_display,
+        source_from: display.source_from,
+        born_time_ms: display.born_time_ms.clone(),
+        billboard_version: display.billboard_version,
+        da_info_count: display.da_info.len() as u64,
+    }
+}
+
+fn oec_voucher(voucher: &Voucher) -> OecVoucherSummary {
+    // `creator_operation_unique_id` is deliberately never read here.
+    OecVoucherSummary {
+        voucher_type_id: voucher.voucher_type_id,
+        task_id: voucher.task_id,
+        task_type: voucher.task_type,
+        live_voucher_type: voucher.live_voucher_type,
+        voucher_max_face_value: voucher.voucher_max_face_value.clone(),
+    }
+}
+
+fn oec_live_shopping_v2(v2: &OecLiveShoppingMessageV2) -> OecLiveShoppingV2Summary {
+    // Detailed commerce product/voucher entries, the popup block
+    // (auction-winner/payment detail), the auction block, atom-action
+    // request items and msg-meta reason strings are deliberately never
+    // read here (see `OecLiveShoppingV2Summary`); only counts, presence
+    // flags and the safe pop-card scalars are carried.
+    let mut actions: Vec<_> = v2.actions.iter().collect();
+    actions.sort_by_key(|(key, _)| **key);
+    let commerce = v2.commerce_info.as_ref();
+    let pop_card = commerce.and_then(|commerce| commerce.pop_card_info.as_ref());
+    let meta = v2.msg_meta.as_ref();
+    OecLiveShoppingV2Summary {
+        action_count: v2.actions.len() as u64,
+        actions: actions
+            .into_iter()
+            .take(MAX_OEC_V2_ACTIONS_PER_EVENT)
+            .map(|(key, entry)| OecElementActionsSummary {
+                key: *key,
+                version: entry.version,
+                atom_action_count: entry.atom_actions.len() as u64,
+            })
+            .collect(),
+        has_commerce_info: commerce.is_some(),
+        commerce_product_count: commerce
+            .map(|commerce| commerce.product_info.len() as u64)
+            .unwrap_or(0),
+        commerce_voucher_count: commerce
+            .map(|commerce| commerce.voucher_info.len() as u64)
+            .unwrap_or(0),
+        has_pop_card_info: pop_card.is_some(),
+        pop_product_id: pop_card.map(|card| card.pop_product_id).unwrap_or(0),
+        pop_card_type: pop_card.map(|card| card.pop_card_type).unwrap_or(0),
+        pop_card_id: pop_card.map(|card| card.pop_card_id).unwrap_or(0),
+        has_popup_window_info: commerce
+            .map(|commerce| commerce.popup_window_info.is_some())
+            .unwrap_or(false),
+        has_auction_info: commerce
+            .map(|commerce| commerce.auction_info.is_some())
+            .unwrap_or(false),
+        has_msg_meta: meta.is_some(),
+        source_operate_ms: meta.map(|meta| meta.source_operate_ms).unwrap_or(0),
+        server_send_ms: meta.map(|meta| meta.server_send_ms).unwrap_or(0),
+        msg_meta_reason_count: meta.map(|meta| meta.reasons.len() as u64).unwrap_or(0),
+    }
 }
 
 /// First `cap` ids in wire order, raw signed values preserved.

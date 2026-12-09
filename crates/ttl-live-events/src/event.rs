@@ -96,6 +96,60 @@ pub const MAX_MARQUEE_ENTITIES_PER_EVENT: usize = 32;
 /// summary.
 pub const MAX_ROOM_NOTIFY_FLEX_SETTINGS_PER_EVENT: usize = 32;
 
+/// Upper bound on the offline games carried by one partnership
+/// game-offline event.
+pub const MAX_PARTNERSHIP_OFFLINE_GAMES_PER_EVENT: usize = 32;
+
+/// Upper bound on the feedback options carried by one perception dialog.
+pub const MAX_PERCEPTION_FEEDBACK_OPTIONS_PER_EVENT: usize = 32;
+
+/// Upper bound on the rank updates carried by one rank-update event.
+pub const MAX_RANK_UPDATES_PER_EVENT: usize = 32;
+
+/// Upper bound on the rank tabs carried by one rank-update event (the
+/// top-level `tabs` list and each tab group's nested list alike).
+pub const MAX_RANK_TABS_PER_EVENT: usize = 32;
+
+/// Upper bound on the tab groups carried by one rank-update event.
+pub const MAX_RANK_TAB_GROUPS_PER_EVENT: usize = 32;
+
+/// Upper bound on the union animations carried by one rank-update event.
+pub const MAX_RANK_UNION_ANIMATIONS_PER_EVENT: usize = 32;
+
+/// Upper bound on each rank-type id list in a rank-update event (union
+/// animation rank types and valid-rank types alike).
+pub const MAX_RANK_TYPE_IDS_PER_EVENT: usize = 64;
+
+/// Upper bound on the hot tags carried by one OEC live-shopping event.
+pub const MAX_OEC_HOT_TAGS_PER_EVENT: usize = 32;
+
+/// Upper bound on each atmosphere-tag list carried by one OEC
+/// live-shopping event.
+pub const MAX_OEC_ATMOSPHERE_TAGS_PER_EVENT: usize = 32;
+
+/// Upper bound on the flash-sale entries carried by one OEC live-shopping
+/// event.
+pub const MAX_OEC_FLASH_SALE_INFOS_PER_EVENT: usize = 32;
+
+/// Upper bound on the billboard ids carried by one OEC billboard summary.
+pub const MAX_OEC_BILLBOARD_IDS_PER_EVENT: usize = 32;
+
+/// Upper bound on the dispersion entries carried by one OEC live-shopping
+/// event.
+pub const MAX_OEC_DISPERSION_INFOS_PER_EVENT: usize = 32;
+
+/// Upper bound on the promotion product ids carried by one OEC promotion
+/// summary.
+pub const MAX_OEC_PROMOTION_PRODUCT_IDS_PER_EVENT: usize = 64;
+
+/// Upper bound on the refresh-live-bag types carried by one OEC
+/// live-shopping event.
+pub const MAX_OEC_REFRESH_LIVE_BAG_TYPES_PER_EVENT: usize = 32;
+
+/// Upper bound on the v2 element-action entries carried by one OEC
+/// live-shopping summary.
+pub const MAX_OEC_V2_ACTIONS_PER_EVENT: usize = 32;
+
 /// Upper bound on pieces read from one `Text` block when extracting its string
 /// form. Pieces past the cap are ignored; the text is never truncated into a
 /// misleading shorter value silently — see the normaliser's docs.
@@ -2454,6 +2508,918 @@ pub struct MsgDetectEvent {
     pub api_send_to_goim_ms: i64,
 }
 
+/// A system notice (`WebcastNoticeMessage`).
+///
+/// `notice_type` stays a raw number and every text block is rendered only
+/// through the shared best-effort `Text` helper. `tips_url` is carried
+/// verbatim and never fetched or validated. There is no nested `User`
+/// message, so [`LiveEvent::user`] is `None`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NoticeEvent {
+    pub content: String,
+    /// Raw `notice_type`; meaning unconfirmed beyond its wire value.
+    pub notice_type: i32,
+    pub style: String,
+    pub scene: String,
+    /// Best-effort string form of `title`.
+    pub title: String,
+    /// Best-effort string form of `violation_reason`.
+    pub violation_reason: String,
+    /// Best-effort string form of `display_text`.
+    pub display_text: String,
+    /// Best-effort string form of `tips_title`.
+    pub tips_title: String,
+    /// `tips_url`, verbatim; never fetched or validated.
+    pub tips_url: String,
+    /// Best-effort string form of `notice_title`.
+    pub notice_title: String,
+    /// Best-effort string form of `notice_content`.
+    pub notice_content: String,
+}
+
+/// A partnership drops update (`WebcastPartnershipDropsUpdateMessage`).
+///
+/// `change_mode` stays a raw enum number. `anchor_uid` is a bare scalar
+/// with no nested `User` message, so [`LiveEvent::user`] is `None`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PartnershipDropsUpdateEvent {
+    /// Raw `change_mode` enum value.
+    pub change_mode: i32,
+    pub drops_id: String,
+    pub task_id: String,
+    pub event_id: String,
+    /// Raw `anchor_uid`; kept signed.
+    pub anchor_uid: i64,
+}
+
+/// One offline game of a [`PartnershipGameOfflineEvent`], normalised from
+/// `OfflineGameInfo`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PartnershipOfflineGameSummary {
+    pub task_id: String,
+    /// `toast_title`, verbatim.
+    pub toast_title: String,
+    /// `toast_text`, verbatim.
+    pub toast_text: String,
+    /// Raw `task_list_len`; kept as the wire value.
+    pub task_list_len: i32,
+    /// Raw `offline_type` enum value.
+    pub offline_type: i32,
+    pub game_id: String,
+    /// Raw `task_type` enum value.
+    pub task_type: i32,
+}
+
+/// A partnership game-offline notice
+/// (`WebcastPartnershipGameOfflineMessage`).
+///
+/// `games` is capped at [`MAX_PARTNERSHIP_OFFLINE_GAMES_PER_EVENT`] in wire
+/// order; `game_count` is the wire total before capping. There is no
+/// primary `User`, so [`LiveEvent::user`] is `None`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PartnershipGameOfflineEvent {
+    /// Total offline games on the wire, before capping `games`.
+    pub game_count: u64,
+    /// `offline_game_list`, capped.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub games: Vec<PartnershipOfflineGameSummary>,
+}
+
+/// Bounded summary of a punish block (`PunishEventInfo`), shared by the
+/// partnership-punish and perception events.
+///
+/// The `punish_id` and `punish_perception_code` internal identifiers are
+/// deliberately not carried; they remain in the retained raw envelope.
+/// All codes stay raw numbers and ids stay signed.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PunishSummary {
+    /// `punish_type`, verbatim.
+    pub punish_type: String,
+    /// `punish_reason`, verbatim.
+    pub punish_reason: String,
+    /// `show_reason`, verbatim.
+    pub show_reason: String,
+    /// Raw `violation_uid`; kept signed.
+    pub violation_uid: i64,
+    /// `violation_uid_str`, verbatim.
+    pub violation_uid_str: String,
+    /// Raw `punish_type_id` enum value.
+    pub punish_type_id: i32,
+    /// Raw `duration`; unit unconfirmed.
+    pub duration: i64,
+    /// Raw `end_time` in server-defined units.
+    pub end_time: i64,
+}
+
+/// A partnership punish notice (`WebcastPartnershipPunishMessage`).
+///
+/// This is a bounded summary only (see [`PunishSummary`]); `punish_info`
+/// is `None` when the block is absent. The violation subject is a bare
+/// scalar, so [`LiveEvent::user`] is `None`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PartnershipPunishEvent {
+    /// `punish_info`, when sent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub punish_info: Option<PunishSummary>,
+}
+
+/// One feedback option of a [`PerceptionDialogSummary`], normalised from
+/// `PerceptionFeedbackOption`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PerceptionFeedbackOptionSummary {
+    /// Raw `id`; kept signed.
+    pub id: i64,
+    /// `content_key`, verbatim.
+    pub content_key: String,
+}
+
+/// Bounded summary of a perception dialog block
+/// (`PerceptionDialogInfo`).
+///
+/// Every text block is rendered only through the shared best-effort
+/// `Text` helper. `violation_detail_url` is carried verbatim and never
+/// fetched or validated. `feedback_options` is capped at
+/// [`MAX_PERCEPTION_FEEDBACK_OPTIONS_PER_EVENT`] in wire order;
+/// `feedback_option_count` is the wire total before capping. The target
+/// is carried as bare id scalars, not a nested `User` message.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PerceptionDialogSummary {
+    /// Raw `icon_type` enum value.
+    pub icon_type: i32,
+    /// Best-effort string form of `title`.
+    pub title: String,
+    /// Best-effort string form of `sub_title`.
+    pub sub_title: String,
+    /// Best-effort string form of `advice_action_text`.
+    pub advice_action_text: String,
+    /// Best-effort string form of `default_action_text`.
+    pub default_action_text: String,
+    /// Best-effort string form of `close_action_text`.
+    pub close_action_text: String,
+    /// `violation_detail_url`, verbatim; never fetched or validated.
+    pub violation_detail_url: String,
+    /// Raw `scene`; meaning unconfirmed beyond its wire value.
+    pub scene: i32,
+    /// Raw `target_user_id`; kept signed.
+    pub target_user_id: i64,
+    /// Raw `target_room_id`; kept signed.
+    pub target_room_id: i64,
+    /// Raw `count_down_time`; unit is as named on the wire.
+    pub count_down_time: i64,
+    pub show_feedback: bool,
+    /// Raw `policy_tip`; kept signed.
+    pub policy_tip: i64,
+    /// Raw `appeal_popup`; meaning unconfirmed beyond its wire value.
+    pub appeal_popup: i32,
+    /// Total feedback options on the wire, before capping.
+    pub feedback_option_count: u64,
+    /// `feedback_options`, capped.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub feedback_options: Vec<PerceptionFeedbackOptionSummary>,
+}
+
+/// A perception message (`WebcastPerceptionMessage`): a dialog/punish
+/// perception with toast and float display scalars.
+///
+/// Bounded summary only: `dialog` and `punish_info` are summarised (see
+/// [`PerceptionDialogSummary`] and [`PunishSummary`]), all text blocks are
+/// rendered only through the shared best-effort `Text` helper, and the
+/// large `sheet` detail block is not modelled beyond its presence
+/// (`has_sheet`) — it remains in the retained raw envelope, as does every
+/// other omitted nested detail. All codes stay raw numbers. There is no
+/// nested `User` message (the dialog target is a bare id scalar), so
+/// [`LiveEvent::user`] is `None`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PerceptionEvent {
+    /// `dialog`, when sent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dialog: Option<PerceptionDialogSummary>,
+    /// `punish_info`, when sent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub punish_info: Option<PunishSummary>,
+    /// Raw `end_time` in server-defined units.
+    pub end_time: i32,
+    pub show_violation_warning: bool,
+    /// Best-effort string form of `toast`.
+    pub toast: String,
+    /// Raw `float_style`.
+    pub float_style: i32,
+    /// Best-effort string form of `float_text`.
+    pub float_text: String,
+    /// Raw `float_icon_type` enum value.
+    pub float_icon_type: i32,
+    /// Whether a `sheet` block was present. Its detail is not modelled.
+    pub has_sheet: bool,
+}
+
+/// Bounded summary of a rank-entry animation block (`RankAnimationInfo`).
+/// The tile texts themselves are not carried, only their count; they
+/// remain in the retained raw envelope.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RankAnimationSummary {
+    /// Raw animation `type`; renamed to avoid the Rust keyword.
+    pub animation_type: i32,
+    /// `background_color_string`, verbatim.
+    pub background_color_string: String,
+    /// Best-effort string form of `content_text`.
+    pub content_text: String,
+    /// Raw `duration`; unit unconfirmed.
+    pub duration: i64,
+    /// Number of `tile_content` texts on the wire.
+    pub tile_content_count: u64,
+}
+
+/// One rank entry of a [`RankUpdateEvent`], normalised from `RankUpdate`.
+///
+/// This is a bounded summary: the opaque `prompt` bytes and the
+/// `affiliated_info` detail are not carried (their presence is recorded
+/// instead) and remain in the retained raw envelope. The class block is
+/// flattened (0 when absent, with `has_class_info` recording presence).
+/// All codes stay raw numbers and ids/scores stay signed.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RankUpdateSummary {
+    /// Raw `rank_type` enum value.
+    pub rank_type: i32,
+    /// Raw `own_rank`; kept signed.
+    pub own_rank: i64,
+    /// Best-effort string form of `default_content`.
+    pub default_content: String,
+    pub show_entrance_animation: bool,
+    /// Raw `countdown`; unit unconfirmed.
+    pub countdown: i64,
+    /// Raw `belong_type`; meaning unconfirmed beyond its wire value.
+    pub belong_type: i32,
+    /// Raw `request_first_show_type` enum value.
+    pub request_first_show_type: i32,
+    /// Raw `supported_version`; kept signed.
+    pub supported_version: i64,
+    /// Wire `owneronrank`, correctly spelled here.
+    pub owner_on_rank: bool,
+    /// Raw `current_score`; kept signed.
+    pub current_score: i64,
+    /// `list_schema`, verbatim; never fetched or validated.
+    pub list_schema: String,
+    /// First usable URL from `entranceicon`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entrance_icon_url: Option<String>,
+    /// `animation_info`, when sent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub animation: Option<RankAnimationSummary>,
+    /// Whether a `class_info` block was present.
+    pub has_class_info: bool,
+    /// `class_info.class_type` enum value; 0 when absent.
+    pub class_type: i32,
+    /// `class_info.star_count`; 0 when absent.
+    pub class_star_count: i64,
+    /// Whether an `affiliated_info` block was present. Its detail is not
+    /// modelled.
+    pub has_affiliated_info: bool,
+    /// Whether the opaque `prompt` bytes were present. Their content is
+    /// not carried.
+    pub has_prompt: bool,
+}
+
+/// One rank tab, normalised from `rank.RankTabInfo`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RankTabSummary {
+    /// Raw `rank_type` enum value.
+    pub rank_type: i32,
+    /// `title`, verbatim.
+    pub title: String,
+    /// Best-effort string form of `title_text`.
+    pub title_text: String,
+    /// Raw `list_lynx_type`; kept signed.
+    pub list_lynx_type: i64,
+}
+
+/// One tab group of a [`RankUpdateEvent`], normalised from
+/// `RankListTabInfo` (wire `tab_info`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RankListTabSummary {
+    /// Raw `supported_version`; kept signed.
+    pub supported_version: i64,
+    /// Total tabs on the wire, before capping `tabs`.
+    pub tab_count: u64,
+    /// `tabs`, capped at [`MAX_RANK_TABS_PER_EVENT`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tabs: Vec<RankTabSummary>,
+}
+
+/// One union-animation entry of a [`RankUpdateEvent`], normalised from
+/// `UnionAnimationInfo`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RankUnionAnimationSummary {
+    /// Raw `union_type` enum value.
+    pub union_type: i32,
+    /// Raw `supported_version`; kept signed.
+    pub supported_version: i64,
+    /// Total rank-type ids on the wire, before capping `rank_types`.
+    pub rank_type_count: u64,
+    /// Wire `rank_type_array`, capped at [`MAX_RANK_TYPE_IDS_PER_EVENT`];
+    /// raw enum numbers.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rank_types: Vec<i32>,
+}
+
+/// The valid-ranks block of a [`RankUpdateEvent`] (`ValidRanks`), when
+/// sent.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ValidRanksSummary {
+    pub is_effect: bool,
+    /// Total rank-type ids on the wire, before capping `rank_types`.
+    pub rank_type_count: u64,
+    /// `rank_types`, capped at [`MAX_RANK_TYPE_IDS_PER_EVENT`]; raw enum
+    /// numbers.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rank_types: Vec<i32>,
+}
+
+/// A rank update (`WebcastRankUpdateMessage`).
+///
+/// Bounded summary only: `updates` is capped at
+/// [`MAX_RANK_UPDATES_PER_EVENT`], `tabs` at [`MAX_RANK_TABS_PER_EVENT`],
+/// `union_animations` at [`MAX_RANK_UNION_ANIMATIONS_PER_EVENT`] and
+/// `tab_groups` at [`MAX_RANK_TAB_GROUPS_PER_EVENT`] (each with its wire
+/// total beside it); large nested rank detail beyond the documented
+/// summaries remains in the retained raw envelope. All enum-shaped codes
+/// (`group_type`, `op_type`, plus the per-entry codes) stay raw numbers.
+/// There is no primary `User`, so [`LiveEvent::user`] is `None`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RankUpdateEvent {
+    /// Raw `group_type` enum value (`data.EntranceGroupType`).
+    pub group_type: i32,
+    /// Raw `op_type` enum value (`im.OpType`).
+    pub op_type: i32,
+    /// Raw `rank_priority`; kept signed.
+    pub rank_priority: i64,
+    pub is_animation_loop_play: bool,
+    pub animation_loop_for_off: bool,
+    /// Total updates on the wire, before capping `updates`.
+    pub update_count: u64,
+    /// `updates`, capped.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub updates: Vec<RankUpdateSummary>,
+    /// Total tabs on the wire, before capping `tabs`.
+    pub tab_count: u64,
+    /// `tabs`, capped.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tabs: Vec<RankTabSummary>,
+    /// Total union animations on the wire, before capping.
+    pub union_animation_count: u64,
+    /// `union_animation`, capped.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub union_animations: Vec<RankUnionAnimationSummary>,
+    /// Total tab groups on the wire, before capping `tab_groups`.
+    pub tab_group_count: u64,
+    /// `tab_info`, capped.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tab_groups: Vec<RankListTabSummary>,
+    /// `valid_ranks`, when sent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub valid_ranks: Option<ValidRanksSummary>,
+}
+
+/// A room notification (`WebcastRoomNotifyMessage`) as a standalone event.
+///
+/// The fields mirror [`RoomNotifySummary`] (the same shape carried nested
+/// by the gift-broadcast, hourly-rank-reward and marquee events), plus the
+/// presence of the `event_tracking` block and its anchor id. The
+/// `privilege_log_extra` block (which carries order identifiers) and the
+/// rest of `event_tracking` (gift-sub sender/receiver ids and order
+/// times) are deliberately not modelled, and the `extra`
+/// background/highlight detail beyond its duration is omitted; all of it
+/// remains in the retained raw envelope. `flex_setting` is capped at
+/// [`MAX_ROOM_NOTIFY_FLEX_SETTINGS_PER_EVENT`].
+///
+/// The direct top-level `user` block is the notify subject and is wired
+/// into [`LiveEvent::user`] when present (`None` in the nested summary
+/// uses above, where enclosing events present no single primary user).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RoomNotifyEvent {
+    /// Raw `notify_type`; kept signed.
+    pub notify_type: i64,
+    pub content: String,
+    /// `schema`, verbatim; never fetched or validated.
+    pub schema: String,
+    /// Raw `notify_class`; meaning unconfirmed beyond its wire value.
+    pub notify_class: i32,
+    pub source: String,
+    /// Raw `from_user_id`; kept signed.
+    pub from_user_id: i64,
+    /// Raw `to_anchor_id`; kept signed.
+    pub to_anchor_id: i64,
+    /// `extra.duration`; 0 when the extra block is absent.
+    pub extra_duration: i64,
+    /// Whether an `extra` block was present.
+    pub has_extra: bool,
+    /// `flex_setting`, capped; raw signed values.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub flex_setting: Vec<i64>,
+    /// Whether an `event_tracking` block was present. Its sender,
+    /// receiver and order-time detail is not modelled.
+    pub has_event_tracking: bool,
+    /// `event_tracking.anchor_id`; 0 when the block is absent.
+    pub event_tracking_anchor_id: i64,
+    /// The direct notify user, when one was sent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user: Option<EventUser>,
+}
+
+/// A speaker marker (`WebcastSpeakerMessage`).
+///
+/// The schema carries only `common` for this method and no speaker field,
+/// so this is deliberately a marker with no extra fields: nothing is
+/// invented from the common block. [`LiveEvent::user`] is `None`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SpeakerEvent {}
+
+/// The goal pin card nested in a [`SubPinCardSummary`]
+/// (`chatroom.api.SubGoalPinCard`), flattened. Its `desc` is that schema's
+/// own text block (`SubPinCardText`), so its `content` string is carried
+/// verbatim together with its raw `type` code — it is not a `common.Text`
+/// and is never rendered through the `Text` helper. Counts are clamped
+/// to unsigned via the shared `count()` rule.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SubGoalPinCardSummary {
+    /// Raw `goal_id`; kept signed.
+    pub goal_id: i64,
+    /// Raw nested `time_to_live`; unit unconfirmed.
+    pub time_to_live: i64,
+    /// `desc.content`, verbatim; empty when absent.
+    pub description: String,
+    /// `desc.type` enum value; 0 when the desc block is absent.
+    pub description_type: i32,
+    /// `target`, clamped to unsigned.
+    pub target: u64,
+    /// `progress`, clamped to unsigned.
+    pub progress: u64,
+}
+
+/// Bounded safe summary of a subscription pin card
+/// (`chatroom.api.SubPinCard`).
+///
+/// `title`/`description` come from that schema's own `Text` blocks (not
+/// `common.Text`), so their `content` strings are carried verbatim
+/// together with their raw `type` codes. The `icons` list is summarised
+/// by count only and the `extra_info` detail beyond its presence is not
+/// modelled; both remain in the retained raw envelope.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SubPinCardSummary {
+    /// Raw `time_to_live`; unit unconfirmed.
+    pub time_to_live: i64,
+    /// `title.content`, verbatim; empty when absent.
+    pub title: String,
+    /// `title.type` enum value; 0 when the title block is absent.
+    pub title_type: i32,
+    /// `desc.content`, verbatim; empty when absent.
+    pub description: String,
+    /// `desc.type` enum value; 0 when the desc block is absent.
+    pub description_type: i32,
+    /// First usable URL from `image`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image_url: Option<String>,
+    /// Raw card `type` enum value (`data.PinCardType`).
+    pub card_type: i32,
+    /// Raw card `id`; kept signed.
+    pub card_id: i64,
+    /// Raw `template_id`; kept signed.
+    pub template_id: i64,
+    /// `action_schema`, verbatim; never fetched or validated.
+    pub action_schema: String,
+    /// Raw `last_pin_timestamp` in server-defined units.
+    pub last_pin_timestamp: i64,
+    /// Raw `highlight_text_num`; kept signed.
+    pub highlight_text_num: i64,
+    /// Raw `pin_source`; meaning unconfirmed beyond its wire value.
+    pub pin_source: i32,
+    /// Number of `icons` on the wire; the icons themselves are not carried.
+    pub icon_count: u64,
+    /// Whether an `extra_info` block was present. Its detail is not
+    /// modelled.
+    pub has_extra_info: bool,
+    /// `goal_pin_card`, when sent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub goal_pin_card: Option<SubGoalPinCardSummary>,
+}
+
+/// A subscription pin event (`WebcastSubPinEventMessage`).
+///
+/// `action_type` stays a raw enum number. `operator_user_id` is a bare
+/// scalar with no nested `User` message, so [`LiveEvent::user`] is `None`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SubPinEvent {
+    /// Raw `action_type` enum value.
+    pub action_type: i32,
+    /// Raw `operator_user_id`; kept signed.
+    pub operator_user_id: i64,
+    /// `card`, when sent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub card: Option<SubPinCardSummary>,
+}
+
+/// A toast display (`WebcastToastMessage`).
+///
+/// Durations keep their wire names and stay raw; their units are as
+/// named. There is no primary `User`, so [`LiveEvent::user`] is `None`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ToastEvent {
+    /// Raw `display_duration_millisecond`.
+    pub display_duration_millisecond: i64,
+    /// Raw `delay_display_duration_millisecond`.
+    pub delay_display_duration_millisecond: i64,
+    pub scene: String,
+}
+
+/// Bounded safe summary of a popped product (`ext.PopProduct`). The
+/// `open_url` and `schema` link fields are not carried — they remain in
+/// the retained raw envelope — so no tracking-bearing product link is
+/// promoted into the stable struct. `image_url` is a plain wire string,
+/// carried verbatim and never fetched or validated.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OecPopProductSummary {
+    pub title: String,
+    /// `price`, verbatim (a wire string, not parsed).
+    pub price: String,
+    /// `image_url`, verbatim; never fetched or validated.
+    pub image_url: String,
+    /// `product_type`, verbatim.
+    pub product_type: String,
+    /// Raw `product_id`; kept signed.
+    pub product_id: i64,
+    pub source: String,
+    /// Raw `source_from`; meaning unconfirmed beyond its wire value.
+    pub source_from: i32,
+    /// Raw `platform`; meaning unconfirmed beyond its wire value.
+    pub platform: i32,
+    /// Raw `product_status`; meaning unconfirmed beyond its wire value.
+    pub product_status: i32,
+}
+
+/// One hot tag of an [`OecLiveShoppingEvent`] (`ext.HotTag`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OecHotTagSummary {
+    pub product_id: String,
+    /// `hot_count`, clamped to unsigned.
+    pub hot_count: u64,
+}
+
+/// One product atmosphere tag (`ProductAtmosphereTag`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OecProductAtmosphereTagSummary {
+    pub product_id: String,
+    pub tag_desc: String,
+    /// `count`, clamped to unsigned.
+    pub count: u64,
+}
+
+/// The atmosphere-tag block of an [`OecLiveShoppingEvent`]
+/// (`AtmosphereTagInfo`). Each tag list is capped at
+/// [`MAX_OEC_ATMOSPHERE_TAGS_PER_EVENT`] with its wire total beside it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OecAtmosphereTagSummary {
+    /// Raw `tag_type`; meaning unconfirmed beyond its wire value.
+    pub tag_type: i32,
+    /// Total `atmosphere_tags` on the wire, before capping.
+    pub atmosphere_tag_count: u64,
+    /// `atmosphere_tags`, capped.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub atmosphere_tags: Vec<OecProductAtmosphereTagSummary>,
+    /// Total `pin_atmosphere_tags` on the wire, before capping.
+    pub pin_atmosphere_tag_count: u64,
+    /// `pin_atmosphere_tags`, capped.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pin_atmosphere_tags: Vec<OecProductAtmosphereTagSummary>,
+}
+
+/// The live-permission block of an [`OecLiveShoppingEvent`]
+/// (`LivePermissionInfo`), when sent.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OecLivePermissionSummary {
+    /// Raw `end_time` in server-defined units.
+    pub end_time: i64,
+    pub reason: String,
+}
+
+/// Bounded safe summary of a product snapshot (`ProductSnapShot`). The
+/// add-to-cart button detail beyond its status is not modelled and
+/// remains in the retained raw envelope.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OecProductSnapshotSummary {
+    pub product_id: String,
+    pub title: String,
+    /// `cover.url`, verbatim; empty when the cover block is absent. Never
+    /// fetched or validated.
+    pub cover_url: String,
+    /// `cover.key`, verbatim; empty when absent.
+    pub cover_key: String,
+    /// `cover.width`; 0 when absent.
+    pub cover_width: i32,
+    /// `cover.height`; 0 when absent.
+    pub cover_height: i32,
+    /// Raw `stock_type`; meaning unconfirmed beyond its wire value.
+    pub stock_type: i32,
+    /// Raw `timestamp` in server-defined units.
+    pub timestamp: i64,
+    /// Whether an `add_to_cart_button` block was present.
+    pub has_add_to_cart_button: bool,
+    /// `add_to_cart_button.status`; 0 when absent.
+    pub add_to_cart_status: i32,
+}
+
+/// One flash-sale entry of an [`OecLiveShoppingEvent`]
+/// (`FlashSaleAtmosphereInfo`), flattened.
+///
+/// The `enhancement_info` block is deliberately not modelled: it carries
+/// buyer/customer detail, and it remains in the retained raw envelope.
+/// The atmosphere and stock scalars stay raw wire values.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OecFlashSaleAtmosphereSummary {
+    pub product_id: String,
+    /// Raw `activity_id`; kept signed.
+    pub activity_id: i64,
+    pub pinned_product: bool,
+    pub live_only_channel: bool,
+    /// Raw `creator_limit_type`; meaning unconfirmed beyond its wire value.
+    pub creator_limit_type: i32,
+    /// Whether a `flash_sale_atmosphere` block was present.
+    pub has_atmosphere: bool,
+    /// `flash_sale_atmosphere.status`; 0 when absent.
+    pub atmosphere_status: i32,
+    /// `flash_sale_atmosphere.start_time` in server-defined units.
+    pub atmosphere_start_time: i64,
+    /// `flash_sale_atmosphere.end_time` in server-defined units.
+    pub atmosphere_end_time: i64,
+    /// `flash_sale_atmosphere.preheat_time` in server-defined units.
+    pub atmosphere_preheat_time: i64,
+    /// `flash_sale_atmosphere.pdp_viewer_count`; raw, 0 when absent.
+    pub pdp_viewer_count: i32,
+    /// Whether a `flash_sale_stock` block was present.
+    pub has_stock: bool,
+    /// `flash_sale_stock.activity_stock_status`; 0 when absent.
+    pub activity_stock_status: i32,
+    /// `flash_sale_stock.activity_stock`; raw, 0 when absent.
+    pub activity_stock: i32,
+    /// `flash_sale_stock.activity_stock_text`, verbatim.
+    pub activity_stock_text: String,
+    /// `flash_sale_stock.total_stock`; raw, 0 when absent.
+    pub total_stock: i32,
+}
+
+/// The billboard block of an [`OecLiveShoppingEvent`] (`BillboardInfo`),
+/// when sent. The `da_info` analytics map entries are not carried (only
+/// their count); they remain in the retained raw envelope.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OecBillboardSummary {
+    /// Raw `billboard_type`; meaning unconfirmed beyond its wire value.
+    pub billboard_type: i32,
+    /// Total billboard ids on the wire, before capping `billboard_ids`.
+    pub billboard_id_count: u64,
+    /// `billboard_ids`, capped at [`MAX_OEC_BILLBOARD_IDS_PER_EVENT`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub billboard_ids: Vec<String>,
+    /// Raw `source_from`; meaning unconfirmed beyond its wire value.
+    pub source_from: i32,
+    /// `born_time_ms`, verbatim (a wire string).
+    pub born_time_ms: String,
+    /// Raw `billboard_version`; meaning unconfirmed beyond its wire value.
+    pub billboard_version: i32,
+    /// Number of `da_info` entries on the wire; entries are not carried.
+    pub da_info_count: u64,
+}
+
+/// The billboard display-result block of an [`OecLiveShoppingEvent`]
+/// (`BillboardDisplayResult`), when sent.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OecBillboardDisplayResultSummary {
+    /// Raw `billboard_type`; meaning unconfirmed beyond its wire value.
+    pub billboard_type: i32,
+    pub billboard_id: String,
+    /// Raw `display_result`; meaning unconfirmed beyond its wire value.
+    pub display_result: i32,
+}
+
+/// One dispersion entry of an [`OecLiveShoppingEvent`] (`DispersionInfo`),
+/// with its delay parameters flattened (0 when absent).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OecDispersionSummary {
+    /// Raw `dispersion_path`; meaning unconfirmed beyond its wire value.
+    pub dispersion_path: i32,
+    /// Whether a `delay_param` block was present.
+    pub has_delay_param: bool,
+    /// `delay_param.min_delay_ms`; 0 when absent.
+    pub min_delay_ms: i64,
+    /// `delay_param.max_delay_ms`; 0 when absent.
+    pub max_delay_ms: i64,
+}
+
+/// The promotion block of an [`OecLiveShoppingEvent`] (`PromotionInfo`),
+/// when sent.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OecPromotionSummary {
+    pub promotion_id: String,
+    pub failed_message: String,
+    /// Total product ids on the wire, before capping `product_ids`.
+    pub product_id_count: u64,
+    /// `product_ids`, capped at
+    /// [`MAX_OEC_PROMOTION_PRODUCT_IDS_PER_EVENT`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub product_ids: Vec<String>,
+}
+
+/// The campaign-banner display block of an [`OecLiveShoppingEvent`]
+/// (`CampaignBannerDisplay`), when sent. The `da_info` analytics map
+/// entries are not carried (only their count); they remain in the
+/// retained raw envelope.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OecCampaignBannerDisplaySummary {
+    /// `image_url`, verbatim; never fetched or validated.
+    pub image_url: String,
+    /// Wire `campaign_banner_is_display`, shortened here.
+    pub is_display: bool,
+    /// Raw `source_from`; meaning unconfirmed beyond its wire value.
+    pub source_from: i32,
+    /// `born_time_ms`, verbatim (a wire string).
+    pub born_time_ms: String,
+    /// Raw `billboard_version`; meaning unconfirmed beyond its wire value.
+    pub billboard_version: i32,
+    /// Number of `da_info` entries on the wire; entries are not carried.
+    pub da_info_count: u64,
+}
+
+/// Bounded safe summary of a voucher (`Voucher`). The
+/// `creator_operation_unique_id` internal operation identifier is
+/// deliberately not carried and remains in the retained raw envelope.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OecVoucherSummary {
+    /// Raw `voucher_type_id`; kept signed.
+    pub voucher_type_id: i64,
+    /// Raw `task_id`; kept signed.
+    pub task_id: i64,
+    /// Raw `task_type`; meaning unconfirmed beyond its wire value.
+    pub task_type: i32,
+    /// Raw `live_voucher_type`; meaning unconfirmed beyond its wire value.
+    pub live_voucher_type: i32,
+    /// `voucher_max_face_value`, verbatim (a wire string).
+    pub voucher_max_face_value: String,
+}
+
+/// One v2 element-actions entry of an [`OecLiveShoppingV2Summary`]: a
+/// single key of the `actions` map with its version. The atom-action
+/// request detail is not carried; it remains in the retained raw
+/// envelope.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OecElementActionsSummary {
+    /// Map key; kept signed.
+    pub key: i64,
+    /// `version`, kept signed.
+    pub version: i64,
+    /// Number of `atom_actions` on the wire for this key.
+    pub atom_action_count: u64,
+}
+
+/// Bounded safe summary of the v2 shopping block
+/// (`data.oec_msg.OecLiveShoppingMessageV2`), when sent.
+///
+/// This is deliberately counts-and-scalars only: the detailed commerce
+/// product/voucher entries, the pop-card block beyond its scalars, the
+/// popup-window block (which carries auction-winner and payment-expiry
+/// detail), the auction block, the atom-action request items and the
+/// msg-meta reason strings are ecommerce customer/payment-sensitive or
+/// opaque detail and are not modelled; they remain in the retained raw
+/// envelope. `actions` is sorted by key and capped at
+/// [`MAX_OEC_V2_ACTIONS_PER_EVENT`]; `action_count` is the wire total of
+/// map entries before capping.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OecLiveShoppingV2Summary {
+    /// Total `actions` map entries on the wire, before capping `actions`.
+    pub action_count: u64,
+    /// `actions` entries, sorted by key and capped.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub actions: Vec<OecElementActionsSummary>,
+    /// Whether a `commerce_info` block was present.
+    pub has_commerce_info: bool,
+    /// Number of `commerce_info.product_info` entries; entries are not
+    /// carried.
+    pub commerce_product_count: u64,
+    /// Number of `commerce_info.voucher_info` entries; entries are not
+    /// carried.
+    pub commerce_voucher_count: u64,
+    /// Whether `commerce_info.pop_card_info` was present.
+    pub has_pop_card_info: bool,
+    /// `pop_card_info.pop_product_id`; 0 when absent.
+    pub pop_product_id: i64,
+    /// `pop_card_info.pop_card_type`; 0 when absent.
+    pub pop_card_type: i32,
+    /// `pop_card_info.pop_card_id`; 0 when absent.
+    pub pop_card_id: i64,
+    /// Whether `commerce_info.popup_window_info` was present. Its
+    /// auction-winner/payment detail is not modelled.
+    pub has_popup_window_info: bool,
+    /// Whether `commerce_info.auction_info` was present. Its detail is
+    /// not modelled.
+    pub has_auction_info: bool,
+    /// Whether a `msg_meta` block was present.
+    pub has_msg_meta: bool,
+    /// `msg_meta.source_operate_ms` in server-defined units; 0 when absent.
+    pub source_operate_ms: i64,
+    /// `msg_meta.server_send_ms` in server-defined units; 0 when absent.
+    pub server_send_ms: i64,
+    /// Number of `msg_meta.reasons` entries; the strings are not carried.
+    pub msg_meta_reason_count: u64,
+}
+
+/// An OEC live-shopping event (`WebcastOecLiveShoppingMessage`): live
+/// product/card pinning and shopping-display scalars with bounded safe
+/// shopping summaries.
+///
+/// This is a bounded summary, not a lossless model of the ecommerce
+/// schema: the trace timing block beyond its presence, the flash-sale
+/// enhancement (buyer) detail, billboard/campaign analytics-map entries,
+/// the voucher operation identifier, product link URLs, and the detailed
+/// v2 commerce/auction/popup blocks (see [`OecLiveShoppingV2Summary`])
+/// are omitted and remain in the retained raw envelope — no trace,
+/// customer, payment or tracking detail is promoted into the stable
+/// struct. Every carried list is capped (see the `MAX_OEC_*` constants)
+/// with its wire total beside it, and map-derived lists are sorted by
+/// key first. All codes stay raw numbers. There is no primary `User`,
+/// so [`LiveEvent::user`] is `None`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OecLiveShoppingEvent {
+    /// Raw `action_type`; meaning unconfirmed beyond its wire value.
+    pub action_type: i32,
+    /// Raw `live_product_number`; kept as the wire value.
+    pub live_product_number: i32,
+    /// Raw `pin_card_delay_time`; unit unconfirmed.
+    pub pin_card_delay_time: i64,
+    /// Raw `card_type`; meaning unconfirmed beyond its wire value.
+    pub card_type: i32,
+    /// Raw `anchor_pin_card_reset_type`; meaning unconfirmed beyond its
+    /// wire value.
+    pub anchor_pin_card_reset_type: i32,
+    /// Whether a `trace_info` block was present. Its timing detail is
+    /// not modelled.
+    pub has_trace_info: bool,
+    /// `pop_product`, when sent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pop_product: Option<OecPopProductSummary>,
+    /// Total hot tags on the wire, before capping `hot_tags`.
+    pub hot_tag_count: u64,
+    /// `hot_tags`, capped at [`MAX_OEC_HOT_TAGS_PER_EVENT`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hot_tags: Vec<OecHotTagSummary>,
+    /// `atmosphere_tag_info`, when sent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub atmosphere_tag_info: Option<OecAtmosphereTagSummary>,
+    /// `live_permission_info`, when sent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub live_permission_info: Option<OecLivePermissionSummary>,
+    /// `product_snap_shot`, when sent. Wire name kept (sic) for traceability.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub product_snap_shot: Option<OecProductSnapshotSummary>,
+    /// Total flash-sale entries on the wire, before capping.
+    pub flash_sale_count: u64,
+    /// `flash_sale_atmosphere_info`, capped at
+    /// [`MAX_OEC_FLASH_SALE_INFOS_PER_EVENT`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub flash_sale_atmosphere_info: Vec<OecFlashSaleAtmosphereSummary>,
+    /// `billboard_info`, when sent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub billboard_info: Option<OecBillboardSummary>,
+    /// `billboard_display_result`, when sent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub billboard_display_result: Option<OecBillboardDisplayResultSummary>,
+    /// Total dispersion entries on the wire, before capping.
+    pub dispersion_count: u64,
+    /// `dispersion_info`, capped at [`MAX_OEC_DISPERSION_INFOS_PER_EVENT`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dispersion_info: Vec<OecDispersionSummary>,
+    /// `promotion_info`, when sent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub promotion_info: Option<OecPromotionSummary>,
+    /// Whether a `campaign_banner_display_result` block was present.
+    pub has_campaign_banner_display_result: bool,
+    /// `campaign_banner_display_result.campaign_banner_display_result`;
+    /// 0 when absent.
+    pub campaign_banner_display_result: i32,
+    /// `campaign_banner_display`, when sent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub campaign_banner_display: Option<OecCampaignBannerDisplaySummary>,
+    /// Whether a `refresh_live_bag_info` block was present.
+    pub has_refresh_live_bag_info: bool,
+    /// Total refresh types on the wire, before capping.
+    pub refresh_live_bag_type_count: u64,
+    /// `refresh_live_bag_info.refresh_live_bag_types`, capped at
+    /// [`MAX_OEC_REFRESH_LIVE_BAG_TYPES_PER_EVENT`]; raw values.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub refresh_live_bag_types: Vec<i32>,
+    /// `voucher`, when sent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub voucher: Option<OecVoucherSummary>,
+    /// `oec_live_shopping_message_v2`, when sent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub oec_live_shopping_message_v2: Option<OecLiveShoppingV2Summary>,
+}
+
 /// The stable, listener-facing event API.
 ///
 /// This type never exposes generated Prost structs, so the schema version can
@@ -2559,6 +3525,30 @@ pub enum LiveEvent {
     MarqueeAnnouncement(MarqueeAnnouncementEvent),
     /// A message-detection report (`WebcastMsgDetectMessage`).
     MsgDetect(MsgDetectEvent),
+    /// A system notice (`WebcastNoticeMessage`).
+    Notice(NoticeEvent),
+    /// A partnership drops update (`WebcastPartnershipDropsUpdateMessage`).
+    PartnershipDropsUpdate(PartnershipDropsUpdateEvent),
+    /// A partnership game-offline notice
+    /// (`WebcastPartnershipGameOfflineMessage`).
+    PartnershipGameOffline(PartnershipGameOfflineEvent),
+    /// A partnership punish notice (`WebcastPartnershipPunishMessage`).
+    PartnershipPunish(PartnershipPunishEvent),
+    /// A perception message (`WebcastPerceptionMessage`).
+    Perception(PerceptionEvent),
+    /// A rank update (`WebcastRankUpdateMessage`).
+    RankUpdate(RankUpdateEvent),
+    /// A room notification (`WebcastRoomNotifyMessage`).
+    RoomNotify(RoomNotifyEvent),
+    /// A speaker marker (`WebcastSpeakerMessage`).
+    Speaker(SpeakerEvent),
+    /// A subscription pin event (`WebcastSubPinEventMessage`).
+    SubPinEvent(SubPinEvent),
+    /// A toast display (`WebcastToastMessage`).
+    Toast(ToastEvent),
+    /// An OEC live-shopping event (`WebcastOecLiveShoppingMessage`).
+    /// Boxed to keep the enum small (the summary struct is large).
+    OecLiveShopping(Box<OecLiveShoppingEvent>),
     /// A method with no descriptor in the pinned schema, retained structurally.
     ///
     /// `fields` are the top-level protobuf fields in wire order with bounded
@@ -2640,6 +3630,17 @@ impl LiveEvent {
             Self::LiveGameIntro(_) => crate::method::LIVE_GAME_INTRO,
             Self::MarqueeAnnouncement(_) => crate::method::MARQUEE_ANNOUNCEMENT,
             Self::MsgDetect(_) => crate::method::MSG_DETECT,
+            Self::Notice(_) => crate::method::NOTICE,
+            Self::PartnershipDropsUpdate(_) => crate::method::PARTNERSHIP_DROPS_UPDATE,
+            Self::PartnershipGameOffline(_) => crate::method::PARTNERSHIP_GAME_OFFLINE,
+            Self::PartnershipPunish(_) => crate::method::PARTNERSHIP_PUNISH,
+            Self::Perception(_) => crate::method::PERCEPTION,
+            Self::RankUpdate(_) => crate::method::RANK_UPDATE,
+            Self::RoomNotify(_) => crate::method::ROOM_NOTIFY,
+            Self::Speaker(_) => crate::method::SPEAKER,
+            Self::SubPinEvent(_) => crate::method::SUB_PIN_EVENT,
+            Self::Toast(_) => crate::method::TOAST,
+            Self::OecLiveShopping(_) => crate::method::OEC_LIVE_SHOPPING,
             Self::Wire { method, .. } => method,
             Self::Unknown { method, .. } => method,
         }
@@ -2659,6 +3660,10 @@ impl LiveEvent {
             Self::RoomPin(event) => Some(&event.operator),
             Self::LiveIntro(event) => Some(&event.user),
             Self::Barrage(event) => Some(&event.user),
+            // The standalone room-notify's direct top-level `user` block is
+            // its subject; the same block nested inside a summary is not
+            // wired as another event's user (see `RoomNotifyEvent`).
+            Self::RoomNotify(event) => event.user.as_ref(),
             // Poll's operator is carried on the event but deliberately not
             // wired here: its role depends on the content block (see
             // `PollEvent`).
@@ -2706,6 +3711,18 @@ impl LiveEvent {
             | Self::LiveGameIntro(_)
             | Self::MarqueeAnnouncement(_)
             | Self::MsgDetect(_)
+            // The remaining methods carry only bare id scalars (or no
+            // `User` message at all), never one clear primary `User`.
+            | Self::Notice(_)
+            | Self::PartnershipDropsUpdate(_)
+            | Self::PartnershipGameOffline(_)
+            | Self::PartnershipPunish(_)
+            | Self::Perception(_)
+            | Self::RankUpdate(_)
+            | Self::Speaker(_)
+            | Self::SubPinEvent(_)
+            | Self::Toast(_)
+            | Self::OecLiveShopping(_)
             | Self::Wire { .. }
             | Self::Unknown { .. } => None,
         }

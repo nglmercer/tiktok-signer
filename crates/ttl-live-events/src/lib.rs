@@ -62,20 +62,37 @@ pub use event::{
     LinkMicFanTicketUser, LinkMicLayoutSpot, LinkMicLayoutStateEvent, LinkStateEvent,
     LinkStateLayoutSummary, LinkStatePosIdentity, LinkStateSpot, LinkStateUserState, LiveEmote,
     LiveEvent, LiveGameIntroEvent, LiveIntroBadge, LiveIntroEvent, MarqueeAnnouncementEntity,
-    MarqueeAnnouncementEvent, MemberEvent, MsgDetectEvent, PollEvent, PollOption, PollVoter,
-    QuestionEvent, RankTextEvent, RawEvent, RoomEvent, RoomNotifySummary, RoomPinEvent,
-    RoomUserEvent, RoomVerifyEvent, SocialEvent, SubscribeEvent, TopViewer,
-    UnauthorizedMemberEvent, ViewerGiftPick, ViewerPicksUpdateEvent,
-    MAX_BARRAGE_EVENT_PARAMS_PER_EVENT, MAX_BATTLE_ENTRIES_PER_EVENT, MAX_BATTLE_USERS_PER_EVENT,
-    MAX_BOOST_CARDS_PER_EVENT, MAX_CAPTION_CONTENTS_PER_EVENT, MAX_EMOTES_PER_EVENT,
-    MAX_EMOTE_ID_LENGTH, MAX_EMOTE_URL_LENGTH, MAX_FAN_TICKET_USERS_PER_EVENT,
-    MAX_GIFT_PANEL_ENTRIES_PER_EVENT, MAX_GIFT_RESTRICTION_GIDS_PER_EVENT,
-    MAX_GIFT_RESTRICTION_RECEIVERS_PER_EVENT, MAX_GOAL_SUB_GOALS_PER_EVENT,
-    MAX_HOURLY_RANK_WINNERS_PER_EVENT, MAX_IM_DELETE_IDS_PER_EVENT, MAX_LINKED_USERS_PER_EVENT,
-    MAX_LINK_MIC_LAYOUT_SPOTS_PER_EVENT, MAX_LINK_STATE_MUTED_CHANNELS_PER_EVENT,
-    MAX_LINK_STATE_SPOTS_PER_EVENT, MAX_LINK_STATE_UI_POSITIONS_PER_EVENT,
-    MAX_LINK_STATE_USER_STATES_PER_EVENT, MAX_LIVE_INTRO_BADGES_PER_EVENT,
-    MAX_MARQUEE_ENTITIES_PER_EVENT, MAX_POLL_OPTIONS_PER_EVENT, MAX_POLL_VOTERS_PER_OPTION,
+    MarqueeAnnouncementEvent, MemberEvent, MsgDetectEvent, NoticeEvent, OecAtmosphereTagSummary,
+    OecBillboardDisplayResultSummary, OecBillboardSummary, OecCampaignBannerDisplaySummary,
+    OecDispersionSummary, OecElementActionsSummary, OecFlashSaleAtmosphereSummary,
+    OecHotTagSummary, OecLivePermissionSummary, OecLiveShoppingEvent, OecLiveShoppingV2Summary,
+    OecPopProductSummary, OecProductAtmosphereTagSummary, OecProductSnapshotSummary,
+    OecPromotionSummary, OecVoucherSummary, PartnershipDropsUpdateEvent,
+    PartnershipGameOfflineEvent, PartnershipOfflineGameSummary, PartnershipPunishEvent,
+    PerceptionDialogSummary, PerceptionEvent, PerceptionFeedbackOptionSummary, PollEvent,
+    PollOption, PollVoter, PunishSummary, QuestionEvent, RankAnimationSummary, RankListTabSummary,
+    RankTabSummary, RankTextEvent, RankUnionAnimationSummary, RankUpdateEvent, RankUpdateSummary,
+    RawEvent, RoomEvent, RoomNotifyEvent, RoomNotifySummary, RoomPinEvent, RoomUserEvent,
+    RoomVerifyEvent, SocialEvent, SpeakerEvent, SubGoalPinCardSummary, SubPinCardSummary,
+    SubPinEvent, SubscribeEvent, ToastEvent, TopViewer, UnauthorizedMemberEvent, ValidRanksSummary,
+    ViewerGiftPick, ViewerPicksUpdateEvent, MAX_BARRAGE_EVENT_PARAMS_PER_EVENT,
+    MAX_BATTLE_ENTRIES_PER_EVENT, MAX_BATTLE_USERS_PER_EVENT, MAX_BOOST_CARDS_PER_EVENT,
+    MAX_CAPTION_CONTENTS_PER_EVENT, MAX_EMOTES_PER_EVENT, MAX_EMOTE_ID_LENGTH,
+    MAX_EMOTE_URL_LENGTH, MAX_FAN_TICKET_USERS_PER_EVENT, MAX_GIFT_PANEL_ENTRIES_PER_EVENT,
+    MAX_GIFT_RESTRICTION_GIDS_PER_EVENT, MAX_GIFT_RESTRICTION_RECEIVERS_PER_EVENT,
+    MAX_GOAL_SUB_GOALS_PER_EVENT, MAX_HOURLY_RANK_WINNERS_PER_EVENT, MAX_IM_DELETE_IDS_PER_EVENT,
+    MAX_LINKED_USERS_PER_EVENT, MAX_LINK_MIC_LAYOUT_SPOTS_PER_EVENT,
+    MAX_LINK_STATE_MUTED_CHANNELS_PER_EVENT, MAX_LINK_STATE_SPOTS_PER_EVENT,
+    MAX_LINK_STATE_UI_POSITIONS_PER_EVENT, MAX_LINK_STATE_USER_STATES_PER_EVENT,
+    MAX_LIVE_INTRO_BADGES_PER_EVENT, MAX_MARQUEE_ENTITIES_PER_EVENT,
+    MAX_OEC_ATMOSPHERE_TAGS_PER_EVENT, MAX_OEC_BILLBOARD_IDS_PER_EVENT,
+    MAX_OEC_DISPERSION_INFOS_PER_EVENT, MAX_OEC_FLASH_SALE_INFOS_PER_EVENT,
+    MAX_OEC_HOT_TAGS_PER_EVENT, MAX_OEC_PROMOTION_PRODUCT_IDS_PER_EVENT,
+    MAX_OEC_REFRESH_LIVE_BAG_TYPES_PER_EVENT, MAX_OEC_V2_ACTIONS_PER_EVENT,
+    MAX_PARTNERSHIP_OFFLINE_GAMES_PER_EVENT, MAX_PERCEPTION_FEEDBACK_OPTIONS_PER_EVENT,
+    MAX_POLL_OPTIONS_PER_EVENT, MAX_POLL_VOTERS_PER_OPTION, MAX_RANK_TABS_PER_EVENT,
+    MAX_RANK_TAB_GROUPS_PER_EVENT, MAX_RANK_TYPE_IDS_PER_EVENT,
+    MAX_RANK_UNION_ANIMATIONS_PER_EVENT, MAX_RANK_UPDATES_PER_EVENT,
     MAX_ROOM_NOTIFY_FLEX_SETTINGS_PER_EVENT, MAX_TEXT_PIECES_PER_TEXT, MAX_VIEWER_PICKS_PER_EVENT,
 };
 pub use social::{SocialClassification, SocialConfidence, SocialEvidence, SocialKind};
@@ -138,6 +155,17 @@ pub mod method {
     pub const LIVE_GAME_INTRO: &str = "WebcastLiveGameIntroMessage";
     pub const MARQUEE_ANNOUNCEMENT: &str = "WebcastMarqueeAnnouncementMessage";
     pub const MSG_DETECT: &str = "WebcastMsgDetectMessage";
+    pub const NOTICE: &str = "WebcastNoticeMessage";
+    pub const PARTNERSHIP_DROPS_UPDATE: &str = "WebcastPartnershipDropsUpdateMessage";
+    pub const PARTNERSHIP_GAME_OFFLINE: &str = "WebcastPartnershipGameOfflineMessage";
+    pub const PARTNERSHIP_PUNISH: &str = "WebcastPartnershipPunishMessage";
+    pub const PERCEPTION: &str = "WebcastPerceptionMessage";
+    pub const RANK_UPDATE: &str = "WebcastRankUpdateMessage";
+    pub const ROOM_NOTIFY: &str = "WebcastRoomNotifyMessage";
+    pub const SPEAKER: &str = "WebcastSpeakerMessage";
+    pub const SUB_PIN_EVENT: &str = "WebcastSubPinEventMessage";
+    pub const TOAST: &str = "WebcastToastMessage";
+    pub const OEC_LIVE_SHOPPING: &str = "WebcastOecLiveShoppingMessage";
     // Observed live methods with no descriptor in the pinned schema. They
     // have no semantic normaliser; syntactically valid payloads for them
     // (like any other descriptor-less method) normalise to the bounded
@@ -424,6 +452,17 @@ fn normalize_payload(
         method::LIVE_GAME_INTRO => normalize::live_game_intro(payload).map(Some),
         method::MARQUEE_ANNOUNCEMENT => normalize::marquee_announcement(payload).map(Some),
         method::MSG_DETECT => normalize::msg_detect(payload).map(Some),
+        method::NOTICE => normalize::notice(payload).map(Some),
+        method::PARTNERSHIP_DROPS_UPDATE => normalize::partnership_drops_update(payload).map(Some),
+        method::PARTNERSHIP_GAME_OFFLINE => normalize::partnership_game_offline(payload).map(Some),
+        method::PARTNERSHIP_PUNISH => normalize::partnership_punish(payload).map(Some),
+        method::PERCEPTION => normalize::perception(payload).map(Some),
+        method::RANK_UPDATE => normalize::rank_update(payload).map(Some),
+        method::ROOM_NOTIFY => normalize::room_notify(payload).map(Some),
+        method::SPEAKER => normalize::speaker(payload).map(Some),
+        method::SUB_PIN_EVENT => normalize::sub_pin_event(payload).map(Some),
+        method::TOAST => normalize::toast(payload).map(Some),
+        method::OEC_LIVE_SHOPPING => normalize::oec_live_shopping(payload).map(Some),
         // No explicit semantic normaliser matched above. Only a method with
         // no descriptor in the pinned schema gets the structural wire
         // representation; a schema-backed method without a normaliser stays
