@@ -307,19 +307,20 @@ while let Some(message) = stream.next_message().await { … }
 
 ### Handling every event
 
-Nothing is ever dropped, but two different labels say "unknown", and they mean different
-things:
+Nothing is ever dropped. `live-check` labels high-frequency events with short names and every
+other normalized method with its `Webcast*` method name. Two labels still say that there is no
+semantic live-event model:
 
 | Label | Meaning | Fix |
 |---|---|---|
-| `[other] method=…` | Outside the six-method `LiveEvent` enum | Use the schema layer below |
 | `type=wire` | Method has no descriptor in the pinned v3 schema; retained as bounded structural wire fields (numbers/types only, no invented meanings) | Re-pin the schema to normalise it semantically |
-| `type=Unknown` (serde `unknown`) | Schema-backed but not yet modelled, or the payload could not be read | Add a normaliser, or fix the payload |
+| `type=Unknown` (serde `unknown`) | Synthetic/transport record, or a live-event payload that could not be read | Transport records are intentional; malformed event bytes need investigation |
 
-`LiveEvent` is a deliberately small, stable subset (chat, gift, like, member, social, room
-user, and the later explicit normalisers). Schema-backed methods without a normaliser land
-in `LiveEvent::Unknown` — that is the enum's boundary, not a decoding failure — while valid
-payloads for descriptor-less methods land in the bounded `LiveEvent::Wire` representation
+Every schema-backed batch method in the pinned schema has an explicit `LiveEvent` normaliser.
+The three remaining schema-backed `Unknown` methods are not room events: `WebcastPushFrame` is
+the socket frame, `WebcastImEnterRoomMessage` is the outbound enter-room handshake, and
+`WebcastSystemMessage` is a synthetic transport/control record. They stay `Unknown` by design.
+Valid payloads for descriptor-less methods land in the bounded `LiveEvent::Wire` representation
 (see `ttl_live_events::wire` for the caps and the text/nested heuristics).
 
 The schema layer covers all of it. Read any of the schema's methods by field name, without
@@ -350,9 +351,10 @@ downloads schemas at build time.
 
 `ttl-live-proto` builds the pinned TikTok Webcast **v3** schemas into generated protobuf
 bindings plus descriptors for 730 message types, 64 of them addressable as `Webcast*` methods.
-The dynamic listener in `ttl-live-events` exposes known field names and values while retaining
-unknown fields structurally; the generated types are also available under `ttl_live_proto::v3`
-for trusted, explicit decoding.
+61 of those are batch live-event methods with explicit stable normalisers; the other 3 are the
+synthetic/transport records described above. The dynamic listener in `ttl-live-events` exposes
+known field names and values while retaining unknown fields structurally; the generated types
+are also available under `ttl_live_proto::v3` for trusted, explicit decoding.
 
 These schemas are **not** MIT-licensed like the rest of the workspace. See
 [`crates/ttl-live-proto/README.md`](crates/ttl-live-proto/README.md) and
