@@ -3200,7 +3200,10 @@ fn link_mic_battle_task_roundtrip() {
 }
 
 #[test]
-fn genuinely_unmodelled_method_still_falls_back_to_unknown() {
+fn genuinely_schema_missing_method_falls_back_to_wire_not_unknown() {
+    // No descriptor and no semantic normaliser: the payload is retained
+    // structurally as wire fields instead of collapsing to opaque Unknown,
+    // and it must never be misread as the typed event its bytes resemble.
     let payload = WebcastChatMessage {
         user: Some(user(1, "Someone")),
         content: "hello".to_owned(),
@@ -3208,7 +3211,8 @@ fn genuinely_unmodelled_method_still_falls_back_to_unknown() {
     }
     .encode_to_vec();
     let event = decode_event("WebcastFutureMessage", &payload);
-    assert!(event.is_unknown(), "{event:?}");
+    assert!(event.is_wire(), "{event:?}");
+    assert!(!event.is_unknown(), "{event:?}");
     assert_eq!(event.method(), "WebcastFutureMessage");
 }
 

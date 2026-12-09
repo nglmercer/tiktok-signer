@@ -1893,8 +1893,11 @@ pub struct LinkMicBattleTaskEvent {
 /// The stable, listener-facing event API.
 ///
 /// This type never exposes generated Prost structs, so the schema version can
-/// change without breaking consumers. Anything we do not model yet arrives as
-/// [`LiveEvent::Unknown`] with its bytes intact.
+/// change without breaking consumers. A schema-backed method we do not model
+/// yet arrives as [`LiveEvent::Unknown`] with its bytes intact, while a
+/// method with no descriptor in the pinned schema at all arrives as
+/// [`LiveEvent::Wire`] — a bounded structural representation with no
+/// invented field names or meanings (see [`crate::wire`]).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum LiveEvent {
@@ -1964,8 +1967,27 @@ pub enum LiveEvent {
     LinkMicBattlePunishFinish(LinkMicBattlePunishFinishEvent),
     /// A link-microphone battle task update (`WebcastLinkmicBattleTaskMessage`).
     LinkMicBattleTask(LinkMicBattleTaskEvent),
+    /// A method with no descriptor in the pinned schema, retained structurally.
+    ///
+    /// `fields` are the top-level protobuf fields in wire order with bounded
+    /// values (see [`crate::wire::WireField`]); no field names or meanings are
+    /// invented, and text/nested classification of length-delimited data is a
+    /// documented structural heuristic. `truncated` is set when a
+    /// `MAX_WIRE_*` cap cut the retained representation short. The full
+    /// payload is *not* duplicated here: it stays in the retained raw
+    /// envelope (and in Full/Raw selected decoding, as before). Malformed
+    /// wire never reaches this variant — it degrades to
+    /// [`LiveEvent::Unknown`] exactly as before.
+    Wire {
+        method: String,
+        fields: Vec<crate::wire::WireField>,
+        truncated: bool,
+    },
     /// An event we have no normaliser for. The payload is preserved verbatim so
     /// callers can decode it themselves and so nothing is ever silently lost.
+    /// This covers schema-backed methods pending an explicit normaliser and
+    /// any payload that could not be read (malformed wire, decode failure, or
+    /// a rejected normalization limit).
     Unknown {
         method: String,
         payload: Vec<u8>,
@@ -2012,6 +2034,7 @@ impl LiveEvent {
             Self::LinkMicBattleItemCard(_) => crate::method::LINK_MIC_BATTLE_ITEM_CARD,
             Self::LinkMicBattlePunishFinish(_) => crate::method::LINK_MIC_BATTLE_PUNISH_FINISH,
             Self::LinkMicBattleTask(_) => crate::method::LINKMIC_BATTLE_TASK,
+            Self::Wire { method, .. } => method,
             Self::Unknown { method, .. } => method,
         }
     }
@@ -2060,6 +2083,7 @@ impl LiveEvent {
             | Self::LinkMicBattleItemCard(_)
             | Self::LinkMicBattlePunishFinish(_)
             | Self::LinkMicBattleTask(_)
+            | Self::Wire { .. }
             | Self::Unknown { .. } => None,
         }
     }
@@ -2067,6 +2091,12 @@ impl LiveEvent {
     /// Whether this event was preserved rather than normalised.
     pub fn is_unknown(&self) -> bool {
         matches!(self, Self::Unknown { .. })
+    }
+
+    /// Whether this event is the bounded structural (wire-level)
+    /// representation used for methods with no pinned-schema descriptor.
+    pub fn is_wire(&self) -> bool {
+        matches!(self, Self::Wire { .. })
     }
 }
 
@@ -2153,8 +2183,11 @@ impl EventBatch {
         self.events.iter().map(|decoded| &decoded.event)
     }
 
-    /// Method names in this batch that have no normaliser yet. Useful for
-    /// deciding which event to implement next from real traffic.
+    /// Method names in this batch still preserved as [`LiveEvent::Unknown`]:
+    /// schema-backed methods pending an explicit normaliser, malformed or
+    /// otherwise unreadable payloads, and limit-blocked events. Schema-less
+    /// methods represented structurally as [`LiveEvent::Wire`] are not listed.
+    /// Useful for deciding which semantic event to implement next.
     pub fn unknown_methods(&self) -> Vec<&str> {
         let mut methods: Vec<&str> = self
             .events

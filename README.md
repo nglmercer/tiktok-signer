@@ -313,11 +313,14 @@ things:
 | Label | Meaning | Fix |
 |---|---|---|
 | `[other] method=…` | Outside the six-method `LiveEvent` enum | Use the schema layer below |
-| `type=Unknown` | Method not in the pinned v3 schema | Re-pin the schema |
+| `type=wire` | Method has no descriptor in the pinned v3 schema; retained as bounded structural wire fields (numbers/types only, no invented meanings) | Re-pin the schema to normalise it semantically |
+| `type=Unknown` (serde `unknown`) | Schema-backed but not yet modelled, or the payload could not be read | Add a normaliser, or fix the payload |
 
 `LiveEvent` is a deliberately small, stable subset (chat, gift, like, member, social, room
-user). Everything else lands in `LiveEvent::Unknown` — that is the enum's boundary, not a
-decoding failure.
+user, and the later explicit normalisers). Schema-backed methods without a normaliser land
+in `LiveEvent::Unknown` — that is the enum's boundary, not a decoding failure — while valid
+payloads for descriptor-less methods land in the bounded `LiveEvent::Wire` representation
+(see `ttl_live_events::wire` for the caps and the text/nested heuristics).
 
 The schema layer covers all of it. Read any of the schema's methods by field name, without
 a hand-written struct per message type:

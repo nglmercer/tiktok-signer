@@ -446,9 +446,10 @@ fn a_hand_built_emote_serializes_without_optional_fields() {
 }
 
 #[test]
-fn an_unmodelled_method_still_falls_back_to_unknown() {
+fn a_schema_missing_method_falls_back_to_wire() {
     let event = decode_event("WebcastEmoteSomethingElse", &[8, 1]);
-    assert!(event.is_unknown());
+    assert!(event.is_wire());
+    assert!(!event.is_unknown());
     assert_eq!(event.method(), "WebcastEmoteSomethingElse");
 }
 

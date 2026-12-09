@@ -267,7 +267,7 @@ async fn listen(opened: Result<ReconnectingConnection, ttl_live_ws::StreamError>
     }
     let mut captured_bytes = 0usize;
     let mut captured_frames = 0usize;
-    let mut counts: BTreeMap<&'static str, usize> = BTreeMap::new();
+    let mut counts: BTreeMap<String, usize> = BTreeMap::new();
     let mut samples: Vec<String> = Vec::new();
 
     loop {
@@ -293,7 +293,7 @@ async fn listen(opened: Result<ReconnectingConnection, ttl_live_ws::StreamError>
                             audit.observe(&batch);
                             for decoded in &batch.events {
                                 let (label, sample) = describe(&decoded.event);
-                                *counts.entry(label).or_default() += 1;
+                                *counts.entry(label.to_owned()).or_default() += 1;
                                 if let Some(sample) = sample.filter(|_| !audit_only) {
                                     if samples.len() < 5 {
                                         samples.push(sample);
@@ -364,7 +364,9 @@ async fn listen(opened: Result<ReconnectingConnection, ttl_live_ws::StreamError>
 const LISTEN_SECONDS: u64 = 5;
 
 /// Event label plus a short human-readable sample, for the few kinds worth showing.
-fn describe(event: &LiveEvent) -> (&'static str, Option<String>) {
+/// The label borrows from `event` for variants carrying their own method
+/// string (`Wire`/`Unknown`); typed variants return static method names.
+fn describe<'a>(event: &'a LiveEvent) -> (&'a str, Option<String>) {
     match event {
         LiveEvent::Chat(chat) => (
             "chat",
@@ -387,6 +389,7 @@ fn describe(event: &LiveEvent) -> (&'static str, Option<String>) {
         LiveEvent::Social(_) => ("social", None),
         LiveEvent::RoomUser(room) => ("room_user", Some(format!("{} viewers", room.total))),
         LiveEvent::Unknown { .. } => ("unknown", None),
+        LiveEvent::Wire { .. } => ("wire", None),
         // The example only summarises the high-frequency kinds; every other
         // normalized variant collapses into its method label.
         other => (other.method(), None),

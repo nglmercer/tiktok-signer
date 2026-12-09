@@ -12,9 +12,18 @@ fn future_method_and_field_keep_metadata_wire_and_raw() {
     assert_eq!(e.schema.fields[1].number, 999);
     assert_eq!(e.schema.fields[1].value, SchemaValue::Varint(42));
     let f = decode_event_envelope("WebcastFutureMessage", u64::MAX, true, &p);
-    assert_eq!(f.support(), EventSupport::Raw);
+    // Descriptor-less but syntactically valid: the bounded structural wire
+    // representation is the normalized form, while the raw envelope (and
+    // schema view) still retain the original payload/fields.
+    assert_eq!(f.support(), EventSupport::Normalized);
+    assert!(f.event.is_wire());
     assert_eq!(f.raw_payload(), p);
-    assert!(f.to_json(JsonMode::Normalized).is_none());
+    let normalized: serde_json::Value =
+        serde_json::from_str(&f.to_json(JsonMode::Normalized).unwrap()).unwrap();
+    assert_eq!(normalized["type"], "wire");
+    assert_eq!(normalized["method"], "WebcastFutureMessage");
+    // Normalized JSON renders numbers as strings (precision-safe contract).
+    assert_eq!(normalized["fields"][1]["number"], "999");
     let j: serde_json::Value = serde_json::from_str(&e.to_json(JsonMode::Full).unwrap()).unwrap();
     assert_eq!(j["messageId"], u64::MAX.to_string());
     assert_eq!(j["wireFields"][1]["number"], 999);

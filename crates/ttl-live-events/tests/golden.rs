@@ -263,11 +263,21 @@ fn real_capture_decodes_and_keeps_unknowns() {
         }
     }
 
+    // The capture's descriptor-less method now surfaces structurally as a
+    // wire event instead of opaque Unknown, so it leaves `unknown_methods`.
     assert!(
-        batch
+        batch.events.iter().any(|decoded| matches!(
+            &decoded.event,
+            LiveEvent::Wire { method, .. } if method == "WebcastUpdateShareRevenueNoticeMessage"
+        )),
+        "expected the schema-missing method to surface as Wire, got {:?}",
+        batch.events.iter().map(|d| &d.event).collect::<Vec<_>>()
+    );
+    assert!(
+        !batch
             .unknown_methods()
             .contains(&"WebcastUpdateShareRevenueNoticeMessage"),
-        "expected unmodelled methods to surface, got {:?}",
+        "wire-represented methods are not unknown, got {:?}",
         batch.unknown_methods()
     );
 }

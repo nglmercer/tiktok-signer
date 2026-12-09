@@ -35,6 +35,12 @@ mod event;
 mod normalize;
 pub mod social;
 mod user;
+pub mod wire;
+pub use wire::{
+    WireField, WireFieldValue, MAX_WIRE_DEPTH, MAX_WIRE_FIELDS_PER_EVENT,
+    MAX_WIRE_NESTED_MESSAGES_PER_EVENT, MAX_WIRE_OPAQUE_PREFIX_LENGTH,
+    MAX_WIRE_RETAINED_BYTES_PER_EVENT, MAX_WIRE_TEXT_LENGTH,
+};
 
 pub use control::{ControlClassification, ControlConfidence, ControlEvidence, ControlKind};
 pub use dynamic::{decode_webcast_message, SchemaField, SchemaMessage, SchemaObject, SchemaValue};
@@ -110,13 +116,32 @@ pub mod method {
     pub const LINK_MIC_BATTLE_PUNISH_FINISH: &str = "WebcastLinkMicBattlePunishFinish";
     // Note the wire method's lowercase `mic`.
     pub const LINKMIC_BATTLE_TASK: &str = "WebcastLinkmicBattleTaskMessage";
+    // Observed live methods with no descriptor in the pinned schema. They
+    // have no semantic normaliser; syntactically valid payloads for them
+    // (like any other descriptor-less method) normalise to the bounded
+    // structural `LiveEvent::Wire` representation, and malformed payloads
+    // still degrade to `LiveEvent::Unknown`. These constants only name the
+    // observed methods — the wire fallback is not a whitelist.
+    pub const COMMENT_TRAY: &str = "WebcastCommentTrayMessage";
+    pub const GAME_SERVER_FEATURE: &str = "WebcastGameServerFeatureMessage";
+    pub const UPDATE_SHARE_REVENUE_NOTICE: &str = "WebcastUpdateShareRevenueNoticeMessage";
+    pub const PRIVILEGE_ADVANCE: &str = "WebcastPrivilegeAdvanceMessage";
+    pub const AI_SUMMARY: &str = "WebcastAISummaryMessage";
+    pub const HOST_BOARD: &str = "WebcastHostBoardMessage";
+    pub const HOT_ROOM: &str = "WebcastHotRoomMessage";
+    pub const STREAM_STATUS: &str = "WebcastStreamStatusMessage";
+    pub const GIFT_GALLERY: &str = "WebcastGiftGalleryMessage";
+    pub const FANS_EVENT: &str = "WebcastFansEventMessage";
+    pub const ANCHOR_TOOL_MODIFICATION: &str = "WebcastAnchorToolModificationMessage";
 }
 
 /// Errors from decoding a batch.
 ///
 /// Note that a *single* malformed event never produces an error: it degrades to
 /// [`LiveEvent::Unknown`] so the rest of the batch still reaches the consumer.
-/// Only a corrupt outer envelope fails.
+/// Only a corrupt outer envelope fails. A syntactically valid payload for a
+/// method with no pinned-schema descriptor degrades to nothing at all: it
+/// normalises to the bounded structural [`LiveEvent::Wire`] representation.
 #[derive(Debug, thiserror::Error)]
 pub enum EventError {
     #[error("batch exceeds 16 MiB or 8192-message limit")]
@@ -243,13 +268,25 @@ pub fn decode_batch_with_mode(
             } else {
                 wire_issue
             };
-            let truncated = issue.is_some() || schema.as_ref().is_some_and(|s| s.truncated);
+            let mut truncated = issue.is_some() || schema.as_ref().is_some_and(|s| s.truncated);
             let (mut event, normalization_status) =
                 if matches!(mode, DecodeMode::Full | DecodeMode::Normalized) {
                     normalize_checked(&message.method, &message.payload, issue)
                 } else {
                     (None, issue.unwrap_or(NormalizationStatus::NotRequested))
                 };
+            // A wire event truncated by its own retention caps is an
+            // incomplete requested representation even when preflight and
+            // the diagnostic schema view are both complete.
+            if matches!(
+                event,
+                Some(LiveEvent::Wire {
+                    truncated: true,
+                    ..
+                })
+            ) {
+                truncated = true;
+            }
             let retain_payload = matches!(mode, DecodeMode::Full | DecodeMode::Raw);
             let payload = if retain_payload {
                 Some(message.payload)
@@ -351,6 +388,17 @@ fn normalize_payload(
             normalize::link_mic_battle_punish_finish(payload).map(Some)
         }
         method::LINKMIC_BATTLE_TASK => normalize::link_mic_battle_task(payload).map(Some),
+        // No explicit semantic normaliser matched above. Only a method with
+        // no descriptor in the pinned schema gets the structural wire
+        // representation; a schema-backed method without a normaliser stays
+        // `Ok(None)` (-> `UnsupportedMethod`/`Unknown`) until it is modelled,
+        // because its schema view is the honest representation for it.
+        // Malformed wire never reaches this arm (preflight rejects it
+        // first), and the wire decoder itself still returns `None` for
+        // malformed top-level wire, which also lands on `Unknown`.
+        _ if ttl_live_proto::schema_for_method(method).is_none() => {
+            Ok(wire::decode_wire_event(method, payload))
+        }
         _ => Ok(None),
     }
 }
@@ -358,8 +406,11 @@ fn normalize_payload(
 /// Normalises a single event payload, given the method that carried it.
 ///
 /// The entry point for callers that already split a batch themselves, such as a
-/// relay that receives one message at a time. Never fails: an unmodelled method
-/// or an unreadable payload becomes [`LiveEvent::Unknown`] with its bytes kept.
+/// relay that receives one message at a time. Never fails: an unmodelled
+/// schema-backed method or an unreadable payload becomes
+/// [`LiveEvent::Unknown`] with its bytes kept, while a syntactically valid
+/// payload for a method with no pinned-schema descriptor becomes the bounded
+/// structural [`LiveEvent::Wire`] representation.
 pub fn decode_event(method: &str, payload: &[u8]) -> LiveEvent {
     decode_event_envelope(method, 0, false, payload).event
 }

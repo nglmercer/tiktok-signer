@@ -68,7 +68,9 @@ fn future_method_clone_raw_json_and_strict_getters() {
     unsafe {
         let p = [8, 42, 18, 3, 0, 1, 2];
         let e = decode("WebcastFutureMessage", &p);
-        assert_eq!(ttl_event_support(e), 3);
+        // Descriptor-less but valid wire: support is Normalized (the bounded
+        // structural wire representation), no longer Raw/Unknown.
+        assert_eq!(ttl_event_support(e), 1);
         assert_eq!(ttl_event_message_id(e), u64::MAX);
         assert!(ttl_event_is_history(e));
         let f = ttl_object_field_at(ttl_event_root(e), 0);
@@ -80,8 +82,12 @@ fn future_method_clone_raw_json_and_strict_getters() {
         let mut signed = 321;
         assert!(!ttl_field_get_i64(f, &mut signed));
         assert_eq!(signed, 321);
-        assert!(ttl_event_to_json(e, 0).is_null());
-        assert_eq!(ttl_last_error_code(), ResultCode::InvalidState);
+        let normalized = ttl_event_to_json(e, 0);
+        assert!(!normalized.is_null());
+        let normalized_json: serde_json::Value = serde_json::from_str(&string(normalized)).unwrap();
+        assert_eq!(normalized_json["type"], "wire");
+        assert_eq!(normalized_json["method"], "WebcastFutureMessage");
+        ttl_string_free(normalized);
         let clone = ttl_event_clone(e);
         ttl_event_free(e);
         assert_eq!(
@@ -184,7 +190,8 @@ fn nested_fields_unknown_occurrences_and_malformed_successors() {
         let batch = ttl_batch_decode(b.as_ptr(), b.len());
         assert_eq!(ttl_batch_event_count(batch), 2);
         assert!(ttl_event_flags(ttl_batch_event_at(batch, 0)) & 8 != 0);
-        assert_eq!(ttl_event_support(ttl_batch_event_at(batch, 1)), 3);
+        // Future method with valid wire normalises structurally (support 1).
+        assert_eq!(ttl_event_support(ttl_batch_event_at(batch, 1)), 1);
         assert_eq!(string(ttl_batch_cursor(batch)), "test-cursor");
         assert!(ttl_batch_need_ack(batch));
         assert_eq!(ttl_batch_heartbeat_duration(batch), 10000);

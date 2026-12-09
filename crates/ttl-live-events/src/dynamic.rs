@@ -21,7 +21,9 @@ use ttl_sign_core::proto::{ProtoError, RawProtoValue};
 ///
 /// A limit keeps untrusted page traffic bounded when a future TikTok field
 /// recursively embeds a message type the pinned schema does not describe.
-const MAX_SCHEMA_DEPTH: usize = 8;
+/// The wire-level canonical representation in [`crate::wire`] reuses this
+/// exact depth budget for its structural nested-message heuristic.
+pub(crate) const MAX_SCHEMA_DEPTH: usize = 8;
 // Typed decoding is bounded by Prost's default recursion limit. Diagnostic
 // presentation deliberately stops earlier without invalidating the wire.
 const MAX_NORMALIZATION_DEPTH: usize = 100;
