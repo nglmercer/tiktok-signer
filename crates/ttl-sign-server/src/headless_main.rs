@@ -12,11 +12,12 @@
 //!   cargo run -p ttl-sign-server --bin ttl-sign-headless-server --features headless
 //! ```
 //!
-//! The message socket refuses a jar-less handshake, so an account session is required. It is read
-//! from
-//! `TTL_SESSION_FILE`, else `$XDG_CONFIG_HOME/ttl-signer/session` — the same file the WebView
-//! path uses. The server refuses to start without one rather than serving requests that would all
-//! come back empty.
+//! Identity: an account session when `TTL_SESSION_FILE` (else
+//! `$XDG_CONFIG_HOME/ttl-signer/session`) contains a `sessionid`, otherwise
+//! a TikTok **guest** bootstrap (`GET /live` → `ttwid` jar), refreshed by
+//! restarting the server. Set `TTL_API_KEY` to require
+//! `Authorization: Bearer …` on the signing routes when the bind address
+//! is reachable by anyone else.
 
 use std::path::PathBuf;
 
@@ -57,22 +58,27 @@ async fn main() -> Result<()> {
         PathBuf::from(&bundle).is_file(),
         "signing bundle not found at {bundle}; set TTL_BUNDLE (see scripts/headless/README.md)"
     );
-    let session = session_path()
-        .and_then(|path| std::fs::read_to_string(path).ok())
-        .map(|raw| CookieJar::parse(raw.trim()))
-        .unwrap_or_default();
-    anyhow::ensure!(
-        session.get("sessionid").is_some_and(|v| !v.is_empty()),
-        "no account session found. The message socket refuses guests, so every request would \
-         be refused at the handshake. Create it as a cookie header (name=value; ...) containing at \
-         least sessionid, exported from a browser where you are logged in."
-    );
-
     let preset = Preset::new(
         DevicePreset::chrome_linux(),
         LocationPreset::us_east(),
         ScreenPreset::FHD,
     );
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let file_jar = session_path()
+        .and_then(|path| std::fs::read_to_string(path).ok())
+        .map(|raw| CookieJar::parse(raw.trim()))
+        .unwrap_or_default();
+    let (session, mode) = if file_jar.get("sessionid").is_some_and(|v| !v.is_empty()) {
+        (file_jar, "account")
+    } else {
+        (
+            bootstrap_guest(&preset.user_agent())
+                .await
+                .context("guest bootstrap failed and no account sessionid was configured; set TTL_SESSION_FILE to a cookie header containing sessionid")?,
+            "guest",
+        )
+    };
+    info!(mode, "session identity resolved");
     // One signer. The bundle runs in embedded QuickJS on a worker thread: same sandbox source
     // the reference driver uses, byte-identical output under a pinned profile
     // (`cargo test -p ttl-sign-embedded`), and no 235 KB parse per signature. There is nothing
@@ -91,18 +97,23 @@ async fn main() -> Result<()> {
     let backend = HeadlessBackend::new(HeadlessConfig::new(preset, session), signer)
         .context("could not build the headless backend")?;
 
-    if !backend.is_authenticated() {
-        warn!("session has no sessionid; transport requests will be refused");
+    let api_key = std::env::var("TTL_API_KEY")
+        .ok()
+        .filter(|key| !key.trim().is_empty());
+    if api_key.is_none() && !bind.starts_with("127.0.0.1") && !bind.starts_with("[::1]") {
+        warn!("TTL_BIND is not loopback and TTL_API_KEY is unset: anyone who can reach this port can request signatures");
     }
     info!(
         %bind,
         max_concurrent,
         %bundle,
+        mode,
+        api_key_enabled = api_key.is_some(),
         engine = ttl_sign_embedded::ENGINE,
         "starting headless live sign server"
     );
 
-    let state = AppState::new(backend, max_concurrent);
+    let state = AppState::new_with_api_key(backend, max_concurrent, api_key);
     let listener = tokio::net::TcpListener::bind(&bind)
         .await
         .with_context(|| format!("could not listen on {bind}"))?;
@@ -114,4 +125,41 @@ async fn main() -> Result<()> {
         })
         .await
         .context("server error")
+}
+
+/// TikTok guest identity bootstrap: `GET /live` mints `ttwid` and companion
+/// cookies. The response body is never buffered; only `Set-Cookie` pairs
+/// are kept, mirroring the desktop session bootstrap.
+async fn bootstrap_guest(user_agent: &str) -> Result<CookieJar> {
+    let response = reqwest::Client::builder()
+        .user_agent(user_agent)
+        .timeout(std::time::Duration::from_secs(30))
+        .build()?
+        .get("https://www.tiktok.com/live")
+        .header("accept-language", "en-US,en;q=0.9")
+        .send()
+        .await?;
+    let status = response.status();
+    let mut pairs = Vec::new();
+    for value in response.headers().get_all(reqwest::header::SET_COOKIE) {
+        if let Ok(value) = value.to_str() {
+            if let Some(pair) = value.split(';').next() {
+                let pair = pair.trim();
+                if !pair.is_empty() {
+                    pairs.push(pair.to_owned());
+                }
+            }
+        }
+    }
+    drop(response);
+    anyhow::ensure!(
+        status.is_success(),
+        "guest bootstrap returned HTTP {status}"
+    );
+    let jar = CookieJar::parse(&pairs.join("; "));
+    anyhow::ensure!(
+        jar.get("ttwid").is_some(),
+        "guest bootstrap returned no ttwid identity"
+    );
+    Ok(jar)
 }

@@ -36,6 +36,8 @@ tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 
 axum = "0.8"
+reqwest = { workspace = true }
+rustls = { version = "=0.23.46", features = ["ring", "std"] }
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }

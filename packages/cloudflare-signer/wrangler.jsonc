@@ -12,6 +12,11 @@
     // this while developing, or exact comma-separated origins for another deployment.
     "TTL_ALLOWED_ORIGINS": "https://nglmercer.github.io",
     "CF_SIGNER_DEBUG": "false"
+    // NOTE (2026-12-09): the product signer now runs inside RemakeBackend
+    // (/api/v3/signer/*, Cloud session/token or per-user API key, no shared
+    // secret). This Worker remains the public demo deployment. Its `ct1`
+    // account-ticket verification (SIGNER_TICKET_SECRET) is retained for
+    // compatibility but is unused by RemakeBackend; do not provision it here.
   },
   "ratelimits": [
     {
